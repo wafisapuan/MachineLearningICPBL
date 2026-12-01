@@ -11,7 +11,7 @@ How to add a feature:
 import numpy as np
 import pandas as pd
 
-from src.config import ARM_JOINTS, FINGER_JOINTS, FPS, action, state
+from src.config import ARM_JOINTS, FINGER_JOINTS, FPS, THUMB_JOINTS, action, state
 from src.phases import detect_phases
 
 
@@ -149,7 +149,7 @@ def grip_hold_mean(df, ph):
     """Mean finger closure (rad) while holding the bottle (grasp -> release).
     The fingers stop where they touch the bottle, so this tells us how/where it was gripped:
     fingers closing further = a thinner part or a looser grip. Higher in failed episodes."""
-    if ph["grasp_idx"] is None:
+    if ph["grasp_idx"] is None or ph["release_idx"] is None:
         return np.nan
     fingers = df[state(FINGER_JOINTS)].iloc[ph["grasp_idx"]:ph["release_idx"] + 1]
     return float(fingers.to_numpy().mean())
@@ -167,7 +167,7 @@ def carry_err_max(df, ph):
     """Largest command-following error of the arm while carrying (sum over 7 joints, rad).
     A spike means the arm lagged or was pushed off its commanded path while loaded.
     Higher in successful episodes."""
-    if ph["grasp_idx"] is None:
+    if ph["grasp_idx"] is None or ph["release_idx"] is None:
         return np.nan
     a, b = ph["grasp_idx"], ph["release_idx"] + 1
     err = np.abs(df[state(ARM_JOINTS)].iloc[a:b].to_numpy() - df[action(ARM_JOINTS)].iloc[a:b].to_numpy())
@@ -199,30 +199,40 @@ def release_speed(df, ph):
 
 
 def shoulder_settle_last1s(df, ph):
-    """Change in shoulder pitch during the last 1 s before release.
+    """Total absolute shoulder pitch motion during the last 1 s before release.
     Videos: failures tip on landing; fails tend to still be moving here."""
-    if ph["release_idx"] is None:
+    if ph["release_idx"] is None or ph["release_grasp_idx"] is None:
         return np.nan
-    x = df["state.l_sh_p"].to_numpy()
+    x = df[state([ARM_JOINTS[0]])[0]].to_numpy()
     r = ph["release_idx"]
-    return float(x[r] - x[max(r - SETTLE_WINDOW, ph["grasp_idx"])])
+    start = max(r - SETTLE_WINDOW, ph["release_grasp_idx"])
+    return float(np.abs(np.diff(x[start:r + 1])).sum())
 
 
 def wrist_yaw_change_last1s(df, ph):
-    """Change in wrist yaw during the last 1 s before release (hand turning while placing)."""
-    if ph["release_idx"] is None:
+    """Total absolute wrist yaw motion during the last 1 s before release."""
+    if ph["release_idx"] is None or ph["release_grasp_idx"] is None:
         return np.nan
-    x = df["state.l_wr_y"].to_numpy()
+    x = df[state([ARM_JOINTS[4]])[0]].to_numpy()
     r = ph["release_idx"]
-    return float(x[r] - x[max(r - SETTLE_WINDOW, ph["grasp_idx"])])
+    start = max(r - SETTLE_WINDOW, ph["release_grasp_idx"])
+    return float(np.abs(np.diff(x[start:r + 1])).sum())
 
 
 def thumb_carry_mean(df, ph):
-    """Mean thumb pitch while carrying. Higher = thumb more closed (videos: 'pinching' grip in fails)."""
-    if ph["grasp_idx"] is None:
+    """Mean thumb pitch across completed grasp-to-release intervals."""
+    completed = [
+        event for event in ph["grasp_events"]
+        if event["release_idx"] is not None
+    ]
+    if not completed:
         return np.nan
-    x = df["state.l_hand_thumb_p"].to_numpy()
-    return float(x[ph["grasp_idx"]: ph["release_idx"] + 1].mean())
+    x = df[state([THUMB_JOINTS[1]])[0]].to_numpy()
+    intervals = [
+        x[event["grasp_idx"]:event["release_idx"] + 1]
+        for event in completed
+    ]
+    return float(np.concatenate(intervals).mean())
 
 
 # =====================================================================
