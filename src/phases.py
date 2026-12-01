@@ -32,6 +32,17 @@ def grip_signal(df: pd.DataFrame) -> np.ndarray:
 def detect_phases(df: pd.DataFrame) -> dict:
     """Detect grasp and release events."""
 
+    if df.empty:
+        return {
+            "grasp_idx": None,
+            "release_idx": None,
+            "release_grasp_idx": None,
+            "open_idx": None,
+            "n_grasps": 0,
+            "end_idx": -1,
+            "grasp_events": [],
+        }
+
     grip = grip_signal(df)
     closed = grip > GRIP_CLOSED
 
@@ -49,6 +60,7 @@ def detect_phases(df: pd.DataFrame) -> dict:
         return {
             "grasp_idx": None,
             "release_idx": None,
+            "release_grasp_idx": None,
             "open_idx": None,
             "n_grasps": 0,
             "end_idx": len(df) - 1,
@@ -57,18 +69,18 @@ def detect_phases(df: pd.DataFrame) -> dict:
 
     # Pair each grasp with its corresponding release
     events = []
+    release_cursor = 0
 
-    for i, grasp_idx in enumerate(grasp_indices):
+    for grasp_idx in grasp_indices:
+        while release_cursor < len(release_indices) and release_indices[release_cursor] < grasp_idx:
+            release_cursor += 1
 
-        next_releases = release_indices[
-            release_indices >= grasp_idx
-        ]
-
-        if len(next_releases) > 0:
-            release_idx = int(next_releases[0])
+        if release_cursor < len(release_indices):
+            release_idx = int(release_indices[release_cursor])
             open_idx = release_idx + 1
+            release_cursor += 1
         else:
-            release_idx = len(df) - 1
+            release_idx = None
             open_idx = None
 
         events.append({
@@ -78,12 +90,14 @@ def detect_phases(df: pd.DataFrame) -> dict:
         })
 
     first_event = events[0]
-    last_event = events[-1]
+    completed_events = [event for event in events if event["release_idx"] is not None]
+    latest_completed = completed_events[-1] if completed_events else None
 
     return {
         "grasp_idx": first_event["grasp_idx"],
-        "release_idx": last_event["release_idx"],
-        "open_idx": last_event["open_idx"],
+        "release_idx": latest_completed["release_idx"] if latest_completed else None,
+        "release_grasp_idx": latest_completed["grasp_idx"] if latest_completed else None,
+        "open_idx": latest_completed["open_idx"] if latest_completed else None,
         "n_grasps": len(events),
         "end_idx": len(df) - 1,
         "grasp_events": events,

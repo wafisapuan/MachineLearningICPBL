@@ -4,6 +4,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("make_holdout", ROOT / "scripts" / "make_holdout.py")
+if spec is None or spec.loader is None:
+    raise ImportError("Could not load scripts/make_holdout.py")
+
 make_holdout = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(make_holdout)
 
