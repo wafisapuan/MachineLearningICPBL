@@ -198,24 +198,49 @@ def release_speed(df, ph):
     return float(s[max(r - RELEASE_WINDOW, 0): r + RELEASE_WINDOW].mean())
 
 
+def _last1s_window(ph):
+    """(start, release) frames of the last 1 s before release, within the completed grasp."""
+    r = ph["release_idx"]
+    return max(r - SETTLE_WINDOW, ph["release_grasp_idx"]), r
+
+
 def shoulder_settle_last1s(df, ph):
-    """Total absolute shoulder pitch motion during the last 1 s before release.
-    Videos: failures tip on landing; fails tend to still be moving here."""
+    """NET change in shoulder pitch during the last 1 s before release (end - start).
+    Keeps the direction: is the arm still travelling (down/up) when it lets go?
+    Videos: failures tip on landing. On the 40 training episodes: AUC 0.71, p = 0.027,
+    no recording-order trend and still separates success/fail after detrending (p = 0.016)."""
     if ph["release_idx"] is None or ph["release_grasp_idx"] is None:
         return np.nan
     x = df[state([ARM_JOINTS[0]])[0]].to_numpy()
-    r = ph["release_idx"]
-    start = max(r - SETTLE_WINDOW, ph["release_grasp_idx"])
-    return float(np.abs(np.diff(x[start:r + 1])).sum())
+    start, r = _last1s_window(ph)
+    return float(x[r] - x[start])
 
 
 def wrist_yaw_change_last1s(df, ph):
-    """Total absolute wrist yaw motion during the last 1 s before release."""
+    """NET change in wrist yaw during the last 1 s before release (hand still turning while placing)."""
     if ph["release_idx"] is None or ph["release_grasp_idx"] is None:
         return np.nan
     x = df[state([ARM_JOINTS[4]])[0]].to_numpy()
-    r = ph["release_idx"]
-    start = max(r - SETTLE_WINDOW, ph["release_grasp_idx"])
+    start, r = _last1s_window(ph)
+    return float(x[r] - x[start])
+
+
+# --- Akif: total-motion versions (how much the joint moves, including back-and-forth) ---
+def shoulder_total_motion_last1s(df, ph):
+    """TOTAL absolute shoulder pitch motion during the last 1 s before release (instability)."""
+    if ph["release_idx"] is None or ph["release_grasp_idx"] is None:
+        return np.nan
+    x = df[state([ARM_JOINTS[0]])[0]].to_numpy()
+    start, r = _last1s_window(ph)
+    return float(np.abs(np.diff(x[start:r + 1])).sum())
+
+
+def wrist_yaw_total_motion_last1s(df, ph):
+    """TOTAL absolute wrist yaw motion during the last 1 s before release (corrective movements)."""
+    if ph["release_idx"] is None or ph["release_grasp_idx"] is None:
+        return np.nan
+    x = df[state([ARM_JOINTS[4]])[0]].to_numpy()
+    start, r = _last1s_window(ph)
     return float(np.abs(np.diff(x[start:r + 1])).sum())
 
 
@@ -246,6 +271,7 @@ FEATURE_FUNCTIONS = [
     shoulder_settle_last1s, wrist_yaw_change_last1s, thumb_carry_mean,      #Wafi
     #additional features
     shoulder_roll_movement,return_track_err,
+    shoulder_total_motion_last1s, wrist_yaw_total_motion_last1s,          # Akif (total-motion versions)
     
 ]
 

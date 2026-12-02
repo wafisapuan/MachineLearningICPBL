@@ -94,6 +94,8 @@ def test_release_metrics_are_missing_without_a_completed_release():
         assert np.isnan(extract_features(episode)["release_speed"])
         assert np.isnan(extract_features(episode)["shoulder_settle_last1s"])
         assert np.isnan(extract_features(episode)["wrist_yaw_change_last1s"])
+        assert np.isnan(extract_features(episode)["shoulder_total_motion_last1s"])
+        assert np.isnan(extract_features(episode)["wrist_yaw_total_motion_last1s"])
         assert np.isnan(extract_features(episode)["thumb_carry_mean"])
 
 
@@ -116,9 +118,22 @@ def test_latest_completed_release_and_completed_thumb_intervals():
     assert phases["release_idx"] == 199
     assert phases["release_grasp_idx"] == 150
     assert [event["release_idx"] for event in phases["grasp_events"]] == [99, 199, None]
-    assert features["shoulder_settle_last1s"] == 30
-    assert features["wrist_yaw_change_last1s"] == 30
+    # oscillation 0,1,0,1,...,0: ends where it started -> net change 0, but 30 back-and-forth steps
+    assert features["shoulder_settle_last1s"] == 0
+    assert features["wrist_yaw_change_last1s"] == 0
+    assert features["shoulder_total_motion_last1s"] == 30
+    assert features["wrist_yaw_total_motion_last1s"] == 30
     assert features["thumb_carry_mean"] == pytest.approx(1.5)
+
+
+def test_net_change_keeps_direction():
+    df = episode_with_grasps(300, [(100, 200)])
+    col = state([ARM_JOINTS[0]])[0]
+    df[col] = 0.0
+    df.loc[169:199, col] = np.linspace(0.0, -0.3, 31)   # arm still moving down when it lets go
+    features = extract_features(df)
+    assert features["shoulder_settle_last1s"] == pytest.approx(-0.3)
+    assert features["shoulder_total_motion_last1s"] == pytest.approx(0.3)
 
 
 def test_feature_table_shape():
