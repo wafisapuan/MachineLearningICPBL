@@ -22,6 +22,8 @@ To use them, add to FEATURE_FUNCTIONS in src/features.py:
 import numpy as np
 import pandas as pd
 
+SIM_FINGER_LIMIT = 1.1     # rad: max closure of a sim finger joint
+ON_OBJECT_FRAC = 0.8       # a finger below 80% of the limit is being stopped by the object
 TRIM_S = 0.3               # seconds skipped at both ends of the hold
 
 STATE_PREFIXES = ("observation.state.", "state.")
@@ -72,3 +74,15 @@ def thumb_hold(df: pd.DataFrame, ph: dict) -> float:
     if rows is None or col is None:
         return np.nan
     return float(df[col].to_numpy(dtype=float)[rows].mean())
+
+
+def fingers_on_object(df: pd.DataFrame, ph: dict) -> float:
+    """How many of the 4 fingers are stopped by the object while holding (0–4).
+    A finger that misses the cube closes to its limit; one that touches it stops early.
+    Successes: median 3; bad grasps: median 2 (eps 25 and 34: only 1). AUC 0.76."""
+    rows = _hold_rows(df, ph)
+    cols = [_state_col(df, active_side(df), f) for f in FINGERS]
+    if rows is None or any(c is None for c in cols):
+        return np.nan
+    hold = df[cols].to_numpy(dtype=float)[rows].mean(axis=0)
+    return float((hold < ON_OBJECT_FRAC * SIM_FINGER_LIMIT).sum())
