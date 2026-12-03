@@ -86,3 +86,13 @@ def fingers_on_object(df: pd.DataFrame, ph: dict) -> float:
         return np.nan
     hold = df[cols].to_numpy(dtype=float)[rows].mean(axis=0)
     return float((hold < ON_OBJECT_FRAC * SIM_FINGER_LIMIT).sum())
+
+
+def bad_grasp_flag(df: pd.DataFrame, ph: dict) -> float:
+    """1 if the grasp looks bad (thumb pinching > 0.1 rad, or at most 1 finger on the object).
+    Rule check on the sim training episodes: flags 5 of 6 bad grasps and 1 of 13 successes.
+    Meant for explanation / scoring / checking clusters, not as a tuned classifier input."""
+    th, n = thumb_hold(df, ph), fingers_on_object(df, ph)
+    if np.isnan(th) or np.isnan(n):
+        return np.nan
+    return float(th > 0.1 or n <= 1)
