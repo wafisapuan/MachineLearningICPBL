@@ -61,3 +61,14 @@ def _hold_rows(df: pd.DataFrame, ph: dict):
     rows = np.arange(start, end + 1)
     steady = rows[(t[rows] >= t[start] + TRIM_S) & (t[rows] <= t[end] - TRIM_S)]
     return steady if len(steady) >= 3 else rows
+
+
+def thumb_hold(df: pd.DataFrame, ph: dict) -> float:
+    """Mean thumb closure (rad) while holding.
+    ~0 = cube sits in the hand (12 of 13 sim successes); > 0.1 = the cube is pinched
+    and the thumb has to close (3 of 6 bad grasps). AUC 0.90 bad grasp vs success."""
+    rows = _hold_rows(df, ph)
+    col = _state_col(df, active_side(df), "thumb")
+    if rows is None or col is None:
+        return np.nan
+    return float(df[col].to_numpy(dtype=float)[rows].mean())

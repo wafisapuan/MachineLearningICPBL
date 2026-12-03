@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.grasp_features import active_side  # noqa: E402
+from src.grasp_features import active_side, thumb_hold  # noqa: E402
 
 FINGERS = ["index", "middle", "ring", "pinky"]
 
@@ -35,3 +35,14 @@ PH = {"grasp_idx": 50, "release_idx": 149, "release_grasp_idx": 50, "domain": "s
 
 def test_active_side_is_the_hand_that_grips():
     assert active_side(sim_episode()) == "right"
+
+
+def test_good_grasp():
+    df = sim_episode(hold=(0.55, 0.6, 0.6, 0.62), thumb=0.0)
+    assert thumb_hold(df, PH) == pytest.approx(0.0)
+def test_pinched_with_the_thumb():
+    df = sim_episode(hold=(0.6, 0.6, 0.6, 1.1), thumb=0.55)  # like sim episode 53
+    assert thumb_hold(df, PH) == pytest.approx(0.55)
+def test_missing_for_real_domain_and_incomplete_grasps():
+    df = sim_episode()
+    assert np.isnan(thumb_hold(df, {**PH, "domain": "real"}))
