@@ -1,0 +1,37 @@
+"""Checks for src/grasp_features.py on synthetic sim-format episodes (no dataset needed)."""
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src.grasp_features import active_side  # noqa: E402
+
+FINGERS = ["index", "middle", "ring", "pinky"]
+
+
+def sim_episode(hold=(0.6, 0.6, 0.6, 0.6), thumb=0.0, n=200, grasp=(50, 150), dt=0.1074):
+    """Sim format, right hand grips between grasp rows with the given finger/thumb closures."""
+    t = np.arange(n) * dt
+    df = pd.DataFrame({"timestamp": t})
+    for side in ("left", "right"):
+        for f, h in zip(FINGERS, hold):
+            g = np.zeros(n)
+            if side == "right":
+                g[grasp[0]:grasp[1]] = h
+            df[f"observation.state.{side}_{f}"] = g
+            df[f"action.{side}_{f}"] = np.where(g > 0, 1.4, 0.0)
+        th = np.zeros(n)
+        if side == "right":
+            th[grasp[0]:grasp[1]] = thumb
+        df[f"observation.state.{side}_thumb"] = th
+    return df
+
+
+PH = {"grasp_idx": 50, "release_idx": 149, "release_grasp_idx": 50, "domain": "sim"}
+
+
+def test_active_side_is_the_hand_that_grips():
+    assert active_side(sim_episode()) == "right"
