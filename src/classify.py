@@ -163,7 +163,10 @@ def _X(
 # Domain handling
 # ============================================================
 
-def _domains(features: pd.DataFrame) -> pd.Series:
+def _domains(
+    features: pd.DataFrame,
+    allow_unknown: bool = False
+) -> pd.Series:
     """
     Return a normalised domain for each episode.
 
@@ -194,7 +197,7 @@ def _domains(features: pd.DataFrame) -> pd.Series:
         set(domains) - VALID_DOMAINS - {""}
     )
 
-    if invalid:
+    if invalid and not allow_unknown:
         raise ValueError(
             f"Unknown domain values: {invalid}. "
             f"Expected 'real', 'sim', or missing."
@@ -297,8 +300,12 @@ def train(
 
         # Check both classes are represented.
         if y.nunique() != 2:
+            n_success = int((y == 1).sum())
+            n_fail = int((y == 0).sum())
+
             raise ValueError(
-                f"Domain '{domain}' must contain both success and fail."
+                f"Training data must contain both classes: "
+                f"found {n_success} success and {n_fail} fail."
             )
 
         X = _X(part, usable_cols)
@@ -486,7 +493,7 @@ def predict(features: pd.DataFrame) -> pd.DataFrame:
     models = bundle["models"]
     default_domain = bundle["default"]
 
-    domains = _domains(features)
+    domains = _domains(features, allow_unknown=True)
 
     # Route each episode to its own model.
     route = domains.where(

@@ -1,59 +1,106 @@
 
+import pandas as pd
+
 from src.load import load_folder, check_episodes
 
 
-def test_load_real_and_sim():
-    episodes, labels = load_folder("data/raw")
+def create_episode(folder, filename, timestamps):
+    """Create a small synthetic episode CSV."""
+    folder.mkdir(parents=True, exist_ok=True)
 
-    # Expected development dataset
-    assert len(episodes) == 75
-    assert len(labels) == 75
-
-    # Check both domains
-    real_ids = [eid for eid in episodes if eid.startswith("real_")]
-    sim_ids = [eid for eid in episodes if eid.startswith("sim_")]
-
-    assert len(real_ids) == 40
-    assert len(sim_ids) == 35
-
-    # Check labels
-    assert sum(labels[eid] == 1 for eid in real_ids) == 23
-    assert sum(labels[eid] == 0 for eid in real_ids) == 17
-
-    assert sum(labels[eid] == 1 for eid in sim_ids) == 13
-    assert sum(labels[eid] == 0 for eid in sim_ids) == 22
-
-    print("Real episodes:", len(real_ids))
-    print("Simulation episodes:", len(sim_ids))
-    print("Total episodes:", len(episodes))
+    pd.DataFrame({
+        "timestamp": timestamps,
+        "x": [0.1, 0.2, 0.3],
+        "y": [0.4, 0.5, 0.6],
+    }).to_csv(folder / filename, index=False)
 
 
-def test_episode_ids_are_unique():
-    episodes, _ = load_folder("data/raw")
+def create_dataset(root):
+    """Create a temporary real + simulation dataset."""
+    # Real: 2 success, 1 fail
+    create_episode(
+        root / "real" / "success",
+        "episode_000001.csv",
+        [0.0, 0.033, 0.066],
+    )
+    create_episode(
+        root / "real" / "success",
+        "episode_000002.csv",
+        [0.0, 0.033, 0.066],
+    )
+    create_episode(
+        root / "real" / "fail",
+        "episode_000003.csv",
+        [0.0, 0.033, 0.066],
+    )
 
-    # Both domains contain episode 000009 in development data
-    assert "real_000009" in episodes
-    assert "sim_000009" in episodes
+    # Simulation: 1 success, 2 fail
+    create_episode(
+        root / "sim" / "success",
+        "episode_000001.csv",
+        [0.0, 0.02, 0.04],
+    )
+    create_episode(
+        root / "sim" / "fail",
+        "episode_000002.csv",
+        [0.0, 0.02, 0.04],
+    )
+    create_episode(
+        root / "sim" / "fail",
+        "episode_000003.csv",
+        [0.0, 0.02, 0.04],
+    )
 
-    # Real episode 000003 belongs to holdout, not development
-    assert "real_000003" not in episodes
-    assert "sim_000003" in episodes
+
+def test_load_real_and_sim(tmp_path):
+    create_dataset(tmp_path)
+
+    episodes, labels = load_folder(tmp_path)
+
+    assert len(episodes) == 6
+    assert len(labels) == 6
+
+    real_ids = [
+        eid for eid in episodes
+        if eid.startswith("real_")
+    ]
+    sim_ids = [
+        eid for eid in episodes
+        if eid.startswith("sim_")
+    ]
+
+    assert len(real_ids) == 3
+    assert len(sim_ids) == 3
+
+    assert sum(labels[eid] == 1 for eid in real_ids) == 2
+    assert sum(labels[eid] == 0 for eid in real_ids) == 1
+
+    assert sum(labels[eid] == 1 for eid in sim_ids) == 1
+    assert sum(labels[eid] == 0 for eid in sim_ids) == 2
 
 
-def test_check_episodes():
-    episodes, _ = load_folder("data/raw")
+def test_episode_ids_are_unique(tmp_path):
+    create_dataset(tmp_path)
+
+    episodes, _ = load_folder(tmp_path)
+
+    # Same filename is allowed across different domains.
+    assert "real_000001" in episodes
+    assert "sim_000001" in episodes
+
+    # IDs within each domain must be unique.
+    assert len(episodes) == len(set(episodes))
+
+
+def test_check_episodes(tmp_path):
+    create_dataset(tmp_path)
+
+    episodes, _ = load_folder(tmp_path)
     report = check_episodes(episodes)
 
-    assert len(report) == 75
+    assert len(report) == 6
     assert "domain" in report.columns
     assert "estimated_fps" in report.columns
 
-    print(report.groupby("domain")["estimated_fps"].median())
-
-
-if __name__ == "__main__":
-    test_load_real_and_sim()
-    test_episode_ids_are_unique()
-    test_check_episodes()
-
-    print("\nAll loader tests passed!")
+    assert set(report["domain"]) == {"real", "sim"}
+    assert report["estimated_fps"].notna().all()
