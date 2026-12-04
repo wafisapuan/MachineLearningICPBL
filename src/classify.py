@@ -3,12 +3,13 @@
 Experiments go in notebooks/imran_*.ipynb; the FINAL model code lives here.
 
 Final model (chosen with nested cross-validation on the 40 real training episodes,
-22 features; 5-fold x 6 outer, 5-fold inner; see scripts/compare_classifiers.py):
-  model                 accuracy   AUC    Brier (probability error, lower = better)
-  always "success"        0.575     -     0.244
-  logistic regression     0.67     0.68   0.236
-  random forest           0.69     0.74   0.226
-  SVM (RBF)               0.71     0.78   0.209   <- chosen: best on all three
+22 features; 5-fold x 6 outer, 5-fold inner; scripts/compare_classifiers.py,
+results/classifier_comparison.csv, results/classification.md):
+  model                 accuracy      AUC    Brier (probability error, lower = better)
+  always "success"      0.575         -      0.244
+  logistic regression   0.65 ± 0.14   0.71   0.235
+  random forest         0.71 ± 0.13   0.75   0.207
+  SVM (RBF)             0.75 ± 0.15   0.79   0.199   <- chosen: best on all three
 The model is the whole procedure that was scored: impute -> scale -> keep the k most
 informative features -> SVM, where k and C are picked by 5-fold CV inside training.
 With ~40 episodes, choosing them on the same data without inner CV would overfit.
