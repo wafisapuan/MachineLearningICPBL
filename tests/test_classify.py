@@ -60,3 +60,19 @@ def test_unlabeled_rows_are_ignored_when_training():
     F.loc[[1, 2], "label"] = np.nan
     classify.train(F, COLS)
     assert classify.predict(F).success_prob.notna().all()
+
+
+def test_final_model_is_tuned_svm_with_feature_selection():
+    F = table()
+    model = classify.train(F, COLS)
+    best = model.best_estimator_
+    assert best.named_steps["clf"].kernel == "rbf"
+    assert model.best_params_["select__k"] in (3, "all") or model.best_params_["select__k"] < len(COLS)
+    assert model.best_params_["clf__C"] in classify.C_GRID
+
+
+def test_refuses_to_train_without_both_classes():
+    F = table()
+    F["label"] = 1
+    with pytest.raises(ValueError, match="2 success and 2 fail"):
+        classify.train(F, COLS)
