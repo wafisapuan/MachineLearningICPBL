@@ -1,28 +1,105 @@
-"""Feature extraction: one episode -> one row of numbers.
 
-Owner: Akif (core features + merging). Everyone adds feature functions in their section.
+"""Domain-specific feature extraction: one episode -> one row of numbers.
+
+Owner: Akif (core features + merging).
+
+Real data:
+    Existing left-arm and left-hand features, including phase-based features.
+
+Simulation data:
+    Right-arm and right-hand features, without assuming that real-data
+    grasp/release phase detection works for simulation.
 
 How to add a feature:
-  1. Write `def my_feature(df, ph) -> float` in your section
-     (`df` = episode DataFrame, `ph` = output of detect_phases(df))
-  2. Add it to FEATURE_FUNCTIONS at the bottom
-  3. Run `python scripts/build_features.py`
+  1. Write a feature function.
+  2. Add it to the appropriate domain's feature registry.
+  3. Run python scripts/build_features.py
 """
+
 import numpy as np
 import pandas as pd
 
-from src.config import ARM_JOINTS, FINGER_JOINTS, FPS, THUMB_JOINTS, action, state
+from src.config import (
+    REAL_CONFIG,
+    SIM_CONFIG,
+    ARM_JOINTS,
+    FINGER_JOINTS,
+    THUMB_JOINTS,
+    state,
+    action,
+)
 from src.phases import detect_phases
 
 
-# ---------- helpers ----------
-def arm_speed(df: pd.DataFrame) -> np.ndarray:
-    """Summed absolute joint velocity of the left arm, per frame (rad/s)."""
-    if len(df) < 2:
-        return np.array([])
+# =====================================================================
+# Shared helpers
+# =====================================================================
 
-    arm = df[state(ARM_JOINTS)].to_numpy()
-    return np.abs(np.diff(arm, axis=0)).sum(axis=1) * FPS
+def _timestamps(df: pd.DataFrame) -> np.ndarray:
+    """Return episode timestamps in seconds."""
+    if "timestamp" not in df.columns:
+        raise ValueError("Missing timestamp column")
+
+    timestamps = pd.to_numeric(
+        df["timestamp"], errors="coerce"
+    ).to_numpy(dtype=float)
+
+    if not np.isfinite(timestamps).all():
+        raise ValueError("Invalid or missing timestamps")
+
+    if len(timestamps) > 1 and np.any(np.diff(timestamps) <= 0):
+        raise ValueError("Timestamps must be strictly increasing")
+
+    return timestamps
+
+
+def _numeric_array(df: pd.DataFrame, columns: list) -> np.ndarray:
+    """Read columns as numeric values and reject missing/invalid values."""
+    missing = [col for col in columns if col not in df.columns]
+
+    if missing:
+        raise ValueError(f"Missing columns: {missing}")
+
+    values = df[columns].apply(
+        pd.to_numeric, errors="coerce"
+    ).to_numpy(dtype=float)
+
+    if not np.isfinite(values).all():
+        raise ValueError(f"Invalid or missing values in columns: {columns}")
+
+    return values
+
+
+def _domain_columns(config: dict, kind: str, joints: list) -> list:
+    """Build state/action column names for a specific domain."""
+    if kind == "state":
+        prefix = config["state_prefix"]
+    elif kind == "action":
+        prefix = config["action_prefix"]
+    else:
+        raise ValueError(f"Unknown column kind: {kind}")
+
+    return [prefix + joint for joint in joints]
+
+
+def _timestamp_arm_speed(
+    df: pd.DataFrame,
+    config: dict,
+) -> np.ndarray:
+    """Summed absolute arm-joint velocity per frame, using actual timestamps."""
+    if len(df) < 2:
+        return np.array([], dtype=float)
+
+    columns = _domain_columns(
+        config, "state", config["arm_joints"]
+    )
+
+    arm = _numeric_array(df, columns)
+    timestamps = _timestamps(df)
+
+    intervals = np.diff(timestamps)
+
+    return np.abs(np.diff(arm, axis=0)).sum(axis=1) / intervals
 
 
 def t(df: pd.DataFrame, idx) -> float:
@@ -30,15 +107,31 @@ def t(df: pd.DataFrame, idx) -> float:
     if idx is None or df.empty:
         return np.nan
 
-    return float(
-        df["timestamp"].iloc[idx] - df["timestamp"].iloc[0]
-    )
+    timestamps = _timestamps(df)
+    return float(timestamps[idx] - timestamps[0])
+
+
+def _duration(df: pd.DataFrame) -> float:
+    if df.empty:
+        return np.nan
+
+    timestamps = _timestamps(df)
+    return float(timestamps[-1] - timestamps[0])
+
 
 # =====================================================================
-# Akif: core features
+# REAL DATA — existing feature pipeline
 # =====================================================================
+
+def arm_speed(df: pd.DataFrame) -> np.ndarray:
+    """Summed absolute left-arm joint velocity per frame."""
+    return _timestamp_arm_speed(df, REAL_CONFIG)
+
+
+# ---------- Akif: core features ----------
+
 def duration(df, ph):
-    return float(df["timestamp"].iloc[-1] - df["timestamp"].iloc[0])
+    return _duration(df)
 
 
 def reach_time(df, ph):
@@ -46,35 +139,44 @@ def reach_time(df, ph):
 
 
 def carry_time(df, ph):
-    if ph["grasp_idx"] is None:
+    if ph["grasp_idx"] is None or ph["release_idx"] is None:
         return np.nan
+
     return t(df, ph["release_idx"]) - t(df, ph["grasp_idx"])
 
 
 def mean_speed(df, ph):
-    return float(arm_speed(df).mean())
+    speeds = arm_speed(df)
+    return float(speeds.mean()) if len(speeds) else np.nan
 
 
 def max_speed(df, ph):
-    return float(arm_speed(df).max())
+    speeds = arm_speed(df)
+    return float(speeds.max()) if len(speeds) else np.nan
 
 
 def track_err(df, ph):
-    s = df[state(ARM_JOINTS)].to_numpy()
-    a = df[action(ARM_JOINTS)].to_numpy()
+    s = _numeric_array(df, state(ARM_JOINTS))
+    a = _numeric_array(df, action(ARM_JOINTS))
     return float(np.abs(s - a).mean())
 
+
 def return_track_err(df, ph):
-    """Mean absolute command-following error during the return phase."""
+    """Mean command-following error during the return phase."""
     if ph["open_idx"] is None:
         return np.nan
 
     start = ph["open_idx"]
 
-    s = df[state(ARM_JOINTS)].iloc[start:].to_numpy()
-    a = df[action(ARM_JOINTS)].iloc[start:].to_numpy()
+    s = _numeric_array(
+        df.iloc[start:], state(ARM_JOINTS)
+    )
+    a = _numeric_array(
+        df.iloc[start:], action(ARM_JOINTS)
+    )
 
     return float(np.abs(s - a).mean())
+
 
 def return_time(df, ph):
     if ph["open_idx"] is None:
@@ -112,17 +214,18 @@ def path_length(df, ph):
     if len(df) < 2:
         return 0.0
 
-    arm = df[state(ARM_JOINTS)].to_numpy()
+    arm = _numeric_array(df, state(ARM_JOINTS))
     movement = np.abs(np.diff(arm, axis=0))
 
     return float(movement.sum())
 
 
 def max_track_err(df, ph):
-    s = df[state(ARM_JOINTS)].to_numpy()
-    a = df[action(ARM_JOINTS)].to_numpy()
+    s = _numeric_array(df, state(ARM_JOINTS))
+    a = _numeric_array(df, action(ARM_JOINTS))
 
     return float(np.abs(s - a).max())
+
 
 def shoulder_roll_movement(df, ph):
     """Total absolute shoulder roll movement during grasp-to-release."""
@@ -130,117 +233,148 @@ def shoulder_roll_movement(df, ph):
         return np.nan
 
     col = state(["l_sh_r"])[0]
-
     start = ph["grasp_idx"]
     end = ph["release_idx"]
 
-    movement = df[col].iloc[start:end+1].diff().abs().sum()
+    movement = pd.to_numeric(
+        df[col].iloc[start:end + 1], errors="coerce"
+    ).diff().abs().sum()
 
     return float(movement)
 
-# =====================================================================
-# Imran: success/fail separating features (due Nov 30)
-# =====================================================================
+
+# ---------- Imran: success/fail separating features ----------
+
 def n_grasps(df, ph):
     return ph["n_grasps"]
 
 
 def grip_hold_mean(df, ph):
-    """Mean finger closure (rad) while holding the bottle (grasp -> release).
-    The fingers stop where they touch the bottle, so this tells us how/where it was gripped:
-    fingers closing further = a thinner part or a looser grip. Higher in failed episodes."""
+    """Mean finger closure during the completed grasp-to-release interval."""
     if ph["grasp_idx"] is None or ph["release_idx"] is None:
         return np.nan
-    fingers = df[state(FINGER_JOINTS)].iloc[ph["grasp_idx"]:ph["release_idx"] + 1]
-    return float(fingers.to_numpy().mean())
+
+    fingers = _numeric_array(
+        df.iloc[ph["grasp_idx"]:ph["release_idx"] + 1],
+        state(FINGER_JOINTS),
+    )
+
+    return float(fingers.mean())
 
 
 def sh_r_at_grasp(df, ph):
-    """Shoulder roll (rad) at the moment the hand closes: where the arm was when it grabbed.
-    Higher in successful episodes."""
+    """Shoulder roll at the moment the hand closes."""
     if ph["grasp_idx"] is None:
         return np.nan
-    return float(df[state(["l_sh_r"])[0]].iloc[ph["grasp_idx"]])
+
+    col = state(["l_sh_r"])[0]
+
+    return float(
+        pd.to_numeric(df[col], errors="coerce").iloc[ph["grasp_idx"]]
+    )
 
 
 def carry_err_max(df, ph):
-    """Largest command-following error of the arm while carrying (sum over 7 joints, rad).
-    A spike means the arm lagged or was pushed off its commanded path while loaded.
-    Higher in successful episodes."""
+    """Largest summed arm command-following error during carrying."""
     if ph["grasp_idx"] is None or ph["release_idx"] is None:
         return np.nan
+
     a, b = ph["grasp_idx"], ph["release_idx"] + 1
-    err = np.abs(df[state(ARM_JOINTS)].iloc[a:b].to_numpy() - df[action(ARM_JOINTS)].iloc[a:b].to_numpy())
+
+    s = _numeric_array(
+        df.iloc[a:b], state(ARM_JOINTS)
+    )
+    commands = _numeric_array(
+        df.iloc[a:b], action(ARM_JOINTS)
+    )
+
+    err = np.abs(s - commands)
+
     return float(err.sum(axis=1).max())
 
-# TODO (Imran): wr_p_at_release, wr_r_at_release
 
+# ---------- Wafi: release quality features ----------
 
-# =====================================================================
-# Elisya: motion quality features (due Nov 30)
-# =====================================================================
-# TODO (Elisya): jerk, n_pauses, speed_variability
-
-
-# =====================================================================
-# Wafi: release quality features (due Nov 30)
-# =====================================================================
-RELEASE_WINDOW = 15   # frames = 0.5 s at 30 fps
-SETTLE_WINDOW = 30    # frames = 1.0 s at 30 fps
+RELEASE_WINDOW = 15   # frames = 0.5 seconds at 30 FPS
+SETTLE_WINDOW = 30    # frames = 1.0 second at 30 FPS
 
 
 def release_speed(df, ph):
-    """Mean arm speed within ±0.5 s of the moment the hand opens."""
+    """Mean arm speed within ±0.5 seconds of hand opening."""
     if ph["release_idx"] is None:
         return np.nan
-    s = arm_speed(df)
+
+    speeds = arm_speed(df)
     r = ph["release_idx"]
-    return float(s[max(r - RELEASE_WINDOW, 0): r + RELEASE_WINDOW].mean())
+
+    return float(
+        speeds[max(r - RELEASE_WINDOW, 0):r + RELEASE_WINDOW].mean()
+    )
 
 
 def _last1s_window(ph):
-    """(start, release) frames of the last 1 s before release, within the completed grasp."""
+    """Last 1 second before release, within the completed grasp."""
     r = ph["release_idx"]
-    return max(r - SETTLE_WINDOW, ph["release_grasp_idx"]), r
+
+    return max(
+        r - SETTLE_WINDOW,
+        ph["release_grasp_idx"],
+    ), r
 
 
 def shoulder_settle_last1s(df, ph):
-    """NET change in shoulder pitch during the last 1 s before release (end - start).
-    Keeps the direction: is the arm still travelling (down/up) when it lets go?
-    Videos: failures tip on landing. On the 40 training episodes: AUC 0.71, p = 0.027,
-    no recording-order trend and still separates success/fail after detrending (p = 0.016)."""
+    """Net shoulder pitch change during the last 1 second before release."""
     if ph["release_idx"] is None or ph["release_grasp_idx"] is None:
         return np.nan
-    x = df[state([ARM_JOINTS[0]])[0]].to_numpy()
+
+    x = pd.to_numeric(
+        df[state([ARM_JOINTS[0]])[0]], errors="coerce"
+    ).to_numpy()
+
     start, r = _last1s_window(ph)
+
     return float(x[r] - x[start])
 
 
 def wrist_yaw_change_last1s(df, ph):
-    """NET change in wrist yaw during the last 1 s before release (hand still turning while placing)."""
+    """Net wrist yaw change during the last 1 second before release."""
     if ph["release_idx"] is None or ph["release_grasp_idx"] is None:
         return np.nan
-    x = df[state([ARM_JOINTS[4]])[0]].to_numpy()
+
+    x = pd.to_numeric(
+        df[state([ARM_JOINTS[4]])[0]], errors="coerce"
+    ).to_numpy()
+
     start, r = _last1s_window(ph)
+
     return float(x[r] - x[start])
 
 
-# --- Akif: total-motion versions (how much the joint moves, including back-and-forth) ---
 def shoulder_total_motion_last1s(df, ph):
-    """TOTAL absolute shoulder pitch motion during the last 1 s before release (instability)."""
+    """Total absolute shoulder pitch movement during the last second."""
     if ph["release_idx"] is None or ph["release_grasp_idx"] is None:
         return np.nan
-    x = df[state([ARM_JOINTS[0]])[0]].to_numpy()
+
+    x = pd.to_numeric(
+        df[state([ARM_JOINTS[0]])[0]], errors="coerce"
+    ).to_numpy()
+
     start, r = _last1s_window(ph)
+
     return float(np.abs(np.diff(x[start:r + 1])).sum())
 
 
 def wrist_yaw_total_motion_last1s(df, ph):
-    """TOTAL absolute wrist yaw motion during the last 1 s before release (corrective movements)."""
+    """Total absolute wrist yaw movement during the last second."""
     if ph["release_idx"] is None or ph["release_grasp_idx"] is None:
         return np.nan
-    x = df[state([ARM_JOINTS[4]])[0]].to_numpy()
+
+    x = pd.to_numeric(
+        df[state([ARM_JOINTS[4]])[0]], errors="coerce"
+    ).to_numpy()
+
     start, r = _last1s_window(ph)
+
     return float(np.abs(np.diff(x[start:r + 1])).sum())
 
 
@@ -250,43 +384,274 @@ def thumb_carry_mean(df, ph):
         event for event in ph["grasp_events"]
         if event["release_idx"] is not None
     ]
+
     if not completed:
         return np.nan
-    x = df[state([THUMB_JOINTS[1]])[0]].to_numpy()
+
+    x = pd.to_numeric(
+        df[state([THUMB_JOINTS[1]])[0]], errors="coerce"
+    ).to_numpy()
+
     intervals = [
         x[event["grasp_idx"]:event["release_idx"] + 1]
         for event in completed
     ]
+
     return float(np.concatenate(intervals).mean())
 
 
+REAL_FEATURE_FUNCTIONS = [
+    duration,
+    reach_time,
+    carry_time,
+    return_time,
+    reach_ratio,
+    mean_speed,
+    max_speed,
+    carry_speed,
+    path_length,
+    track_err,
+    max_track_err,
+    n_grasps,
+    grip_hold_mean,
+    sh_r_at_grasp,
+    carry_err_max,
+    release_speed,
+    shoulder_settle_last1s,
+    wrist_yaw_change_last1s,
+    thumb_carry_mean,
+    shoulder_roll_movement,
+    return_track_err,
+    shoulder_total_motion_last1s,
+    wrist_yaw_total_motion_last1s,
+]
+
+# Backward-compatible registry name.
+FEATURE_FUNCTIONS = REAL_FEATURE_FUNCTIONS
+
+
+def extract_real_features(df: pd.DataFrame) -> dict:
+    """Extract the existing real-data features."""
+    ph = detect_phases(df)
+
+    return {
+        feature.__name__: feature(df, ph)
+        for feature in REAL_FEATURE_FUNCTIONS
+    }
+
+
 # =====================================================================
-# Registry: add your function here
+# SIMULATION DATA — separate right-arm feature pipeline
 # =====================================================================
-FEATURE_FUNCTIONS = [
-    duration,reach_time,carry_time,return_time,reach_ratio,mean_speed,max_speed,carry_speed,path_length,track_err,max_track_err,  # Akif
-    n_grasps, grip_hold_mean, sh_r_at_grasp, carry_err_max,             # Imran
-                                                                    # Elisya
-    release_speed,                                                          # Wafi
-    shoulder_settle_last1s, wrist_yaw_change_last1s, thumb_carry_mean,      #Wafi
-    #additional features
-    shoulder_roll_movement,return_track_err,
-    shoulder_total_motion_last1s, wrist_yaw_total_motion_last1s,          # Akif (total-motion versions)
-    
+
+def sim_duration(df):
+    return _duration(df)
+
+
+def sim_mean_speed(df):
+    speeds = _timestamp_arm_speed(df, SIM_CONFIG)
+    return float(speeds.mean()) if len(speeds) else np.nan
+
+
+def sim_max_speed(df):
+    speeds = _timestamp_arm_speed(df, SIM_CONFIG)
+    return float(speeds.max()) if len(speeds) else np.nan
+
+
+def sim_path_length(df):
+    if len(df) < 2:
+        return 0.0
+
+    columns = _domain_columns(
+        SIM_CONFIG, "state", SIM_CONFIG["arm_joints"]
+    )
+
+    arm = _numeric_array(df, columns)
+
+    return float(np.abs(np.diff(arm, axis=0)).sum())
+
+
+def sim_track_err(df):
+    state_columns = _domain_columns(
+        SIM_CONFIG, "state", SIM_CONFIG["arm_joints"]
+    )
+    action_columns = _domain_columns(
+        SIM_CONFIG, "action", SIM_CONFIG["arm_joints"]
+    )
+
+    s = _numeric_array(df, state_columns)
+    a = _numeric_array(df, action_columns)
+
+    return float(np.abs(s - a).mean())
+
+
+def sim_max_track_err(df):
+    state_columns = _domain_columns(
+        SIM_CONFIG, "state", SIM_CONFIG["arm_joints"]
+    )
+    action_columns = _domain_columns(
+        SIM_CONFIG, "action", SIM_CONFIG["arm_joints"]
+    )
+
+    s = _numeric_array(df, state_columns)
+    a = _numeric_array(df, action_columns)
+
+    return float(np.abs(s - a).max())
+
+
+def sim_finger_closure_mean(df):
+    """Mean closure across the four active right fingers."""
+    columns = _domain_columns(
+        SIM_CONFIG, "state", SIM_CONFIG["finger_joints"]
+    )
+
+    fingers = _numeric_array(df, columns)
+
+    return float(fingers.mean())
+
+
+def sim_finger_closure_max(df):
+    """Maximum closure value across the four active right fingers."""
+    columns = _domain_columns(
+        SIM_CONFIG, "state", SIM_CONFIG["finger_joints"]
+    )
+
+    fingers = _numeric_array(df, columns)
+
+    return float(fingers.max())
+
+
+def sim_finger_action_state_gap_mean(df):
+    """Mean absolute action-state gap across the four right fingers."""
+    state_columns = _domain_columns(
+        SIM_CONFIG, "state", SIM_CONFIG["finger_joints"]
+    )
+    action_columns = _domain_columns(
+        SIM_CONFIG, "action", SIM_CONFIG["finger_joints"]
+    )
+
+    s = _numeric_array(df, state_columns)
+    a = _numeric_array(df, action_columns)
+
+    return float(np.abs(a - s).mean())
+
+
+def sim_finger_action_state_gap_max(df):
+    """Maximum absolute action-state gap across the four right fingers."""
+    state_columns = _domain_columns(
+        SIM_CONFIG, "state", SIM_CONFIG["finger_joints"]
+    )
+    action_columns = _domain_columns(
+        SIM_CONFIG, "action", SIM_CONFIG["finger_joints"]
+    )
+
+    s = _numeric_array(df, state_columns)
+    a = _numeric_array(df, action_columns)
+
+    return float(np.abs(a - s).max())
+
+
+def sim_index_action_state_gap_mean(df):
+    """Mean absolute action-state gap for the right index finger."""
+    state_col = _domain_columns(
+        SIM_CONFIG, "state", ["right_index"]
+    )
+    action_col = _domain_columns(
+        SIM_CONFIG, "action", ["right_index"]
+    )
+
+    s = _numeric_array(df, state_col)
+    a = _numeric_array(df, action_col)
+
+    return float(np.abs(a - s).mean())
+
+
+SIM_FEATURE_FUNCTIONS = [
+    sim_duration,
+    sim_mean_speed,
+    sim_max_speed,
+    sim_path_length,
+    sim_track_err,
+    sim_max_track_err,
+    sim_finger_closure_mean,
+    sim_finger_closure_max,
+    sim_finger_action_state_gap_mean,
+    sim_finger_action_state_gap_max,
+    sim_index_action_state_gap_mean,
 ]
 
 
-def extract_features(df: pd.DataFrame) -> dict:
-    ph = detect_phases(df)
-    return {f.__name__: f(df, ph) for f in FEATURE_FUNCTIONS}
+
+def extract_sim_features(df: pd.DataFrame) -> dict:
+    """Extract simulation features without assuming real-data phases."""
+    return {
+        # Shared feature names
+        "duration": sim_duration(df),
+        "mean_speed": sim_mean_speed(df),
+        "max_speed": sim_max_speed(df),
+        "path_length": sim_path_length(df),
+        "track_err": sim_track_err(df),
+        "max_track_err": sim_max_track_err(df),
+
+        # Simulation-specific features
+        "finger_closure_mean": sim_finger_closure_mean(df),
+        "finger_closure_max": sim_finger_closure_max(df),
+        "finger_action_state_gap_mean": sim_finger_action_state_gap_mean(df),
+        "finger_action_state_gap_max": sim_finger_action_state_gap_max(df),
+        "index_action_state_gap_mean": sim_index_action_state_gap_mean(df),
+    }
 
 
-def build_table(episodes: dict, labels: dict | None = None) -> pd.DataFrame:
-    """episodes: {id: DataFrame} -> feature table (one row per episode)."""
+# =====================================================================
+# Domain-aware entry point and shared feature table
+# =====================================================================
+
+def extract_features(
+    df: pd.DataFrame,
+    domain: str = "real",
+) -> dict:
+    """Select the correct feature pipeline for an episode."""
+    if domain == "real":
+        return extract_real_features(df)
+
+    if domain == "sim":
+        return extract_sim_features(df)
+
+    raise ValueError(f"Unknown dataset domain: {domain}")
+
+
+def _episode_domain(episode_id: str) -> str:
+    """Get the domain from a domain-prefixed episode ID."""
+    if episode_id.startswith("real_"):
+        return "real"
+
+    if episode_id.startswith("sim_"):
+        return "sim"
+
+    raise ValueError(
+        f"Episode ID must start with 'real_' or 'sim_': {episode_id}"
+    )
+
+
+def build_table(
+    episodes: dict,
+    labels: dict | None = None,
+) -> pd.DataFrame:
+    """Build one shared table from real and simulation episodes."""
     rows = []
+
     for eid, df in episodes.items():
-        row = {"episode": eid, **extract_features(df)}
+        domain = _episode_domain(eid)
+
+        row = {
+            "episode": eid,
+            "domain": domain,
+            **extract_features(df, domain),
+        }
+
         if labels is not None:
             row["label"] = labels.get(eid)
+
         rows.append(row)
+
     return pd.DataFrame(rows)
