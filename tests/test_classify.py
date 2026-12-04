@@ -1,0 +1,62 @@
+"""Checks for src/classify.py on a small synthetic feature table (no dataset needed)."""
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src import classify  # noqa: E402
+
+COLS = ["f1", "f2", "f3"]
+
+
+@pytest.fixture(autouse=True)
+def temp_model_path(tmp_path, monkeypatch):
+    """Never touch the real models/ folder in tests."""
+    monkeypatch.setattr(classify, "MODEL_PATH", tmp_path / "classifier.joblib")
+
+
+def table(n=40, seed=0) -> pd.DataFrame:
+    """Separable toy data: label 1 has higher f1."""
+    r = np.random.default_rng(seed)
+    y = np.array([1, 0] * (n // 2))
+    return pd.DataFrame({"episode": [f"{i:06d}" for i in range(n)], "label": y,
+                         "f1": y * 2.0 + r.normal(0, 0.5, n), "f2": r.normal(0, 1, n), "f3": r.normal(0, 1, n)})
+
+
+def test_train_and_predict_output_format():
+    F = table()
+    classify.train(F, COLS)
+    out = classify.predict(F.drop(columns="label"))
+    assert list(out.columns) == ["episode", "predicted_label", "success_prob"]
+    assert list(out.episode) == list(F.episode)
+    assert set(out.predicted_label) <= {"success", "fail"}
+    assert out.success_prob.between(0, 1).all()
+    assert (out.predicted_label == np.where(F.label == 1, "success", "fail")).mean() > 0.8
+
+
+def test_missing_values_in_training_and_new_data_do_not_crash():
+    F = table()
+    F.loc[[0, 5, 9], "f2"] = np.nan                 # training rows with gaps are kept, not dropped
+    classify.train(F, COLS)
+    new = table(6, seed=1).drop(columns="label")
+    new.loc[:, "f3"] = np.nan                       # a whole feature missing in new data
+    new.loc[2, "f1"] = np.nan
+    out = classify.predict(new)
+    assert out.success_prob.notna().all() and len(out) == 6
+
+
+def test_missing_feature_column_in_new_data_does_not_crash():
+    classify.train(table(), COLS)
+    out = classify.predict(table(4, seed=2).drop(columns=["label", "f2"]))
+    assert out.success_prob.notna().all()
+
+
+def test_unlabeled_rows_are_ignored_when_training():
+    F = table()
+    F["label"] = F["label"].astype(float)
+    F.loc[[1, 2], "label"] = np.nan
+    classify.train(F, COLS)
+    assert classify.predict(F).success_prob.notna().all()

@@ -16,10 +16,12 @@ from src.config import FEATURES_CSV, MODELS_DIR  # noqa: E402
 
 if __name__ == "__main__":
     MODELS_DIR.mkdir(exist_ok=True)
-    F = pd.read_csv(FEATURES_CSV).dropna()
-    feature_cols = [c for c in F.columns if c not in ("episode", "label")]
+    all_rows = pd.read_csv(FEATURES_CSV, dtype={"episode": str})
+    F = all_rows.dropna()                       # cluster / metric still need complete rows
+    feature_cols = [c for c in all_rows.columns if c not in ("episode", "label")]
 
-    classify.train(F, feature_cols)
+    classify.train(all_rows, feature_cols)      # the classifier fills missing values itself
     cluster.fit(F, feature_cols)
     metric.fit_scaling(F)
-    print(f"Trained on {len(F)} episodes, {len(feature_cols)} features. Models saved to {MODELS_DIR}/")
+    print(f"Trained on {len(all_rows)} episodes (classifier) / {len(F)} complete rows (cluster, metric), "
+          f"{len(feature_cols)} features. Models saved to {MODELS_DIR}/")
