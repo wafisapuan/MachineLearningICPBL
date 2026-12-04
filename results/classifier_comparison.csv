@@ -1,0 +1,5 @@
+domain,n_episodes,n_features,model,accuracy,accuracy_std,roc_auc,brier
+all,40,22,Always majority class,0.575,0.0,0.5,0.244
+all,40,22,Logistic regression,0.654,0.143,0.709,0.235
+all,40,22,Random forest,0.712,0.13,0.754,0.207
+all,40,22,SVM (RBF) [final],0.746,0.146,0.786,0.199
