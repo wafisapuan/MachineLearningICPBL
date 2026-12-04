@@ -1,18 +1,45 @@
-## What does this PR do?
-<!-- One or two sentences -->
+## Summary
 
-## Owner / area
-- [ ] Akif: data, features, pipeline
-- [ ] Imran: classification, augmentation
-- [ ] Elisya: clustering, figures
-- [ ] Wafi: metric, docs, reports
+<!-- Briefly explain what this PR changes and why. -->
 
-## Checklist
-- [ ] `pytest` passes
-- [ ] No data files committed
-- [ ] Did not train or tune on `data/holdout/`
-- [ ] Uses constants from `src/config.py` (no hard-coded joint names / seeds)
-- [ ] If it changes `src/features.py`, `src/load.py` or `demo.py`: Akif reviewed
+## Changes made
 
-## Results (if any)
-<!-- e.g. "Logistic regression: 5-fold CV accuracy 0.71 ± 0.12" -->
+- 
+- 
+- 
+
+## Domain affected
+
+<!-- Select all that apply. -->
+
+- [ ] Real dataset
+- [ ] Simulation dataset
+- [ ] Both domains
+- [ ] Domain-independent code
+- [ ] Documentation only
+
+## Validation and testing
+
+- [ ] Relevant tests pass.
+- [ ] Tested real-data compatibility (if applicable).
+- [ ] Tested simulation-data compatibility (if applicable).
+- [ ] Episode IDs retain their domain prefixes (`real_` / `sim_`).
+- [ ] No unexpected missing or non-numeric feature values.
+- [ ] Feature table rebuilt successfully (if applicable).
+
+## Data protection
+
+- [ ] No raw CSV recordings are included.
+- [ ] No holdout CSV recordings are included.
+- [ ] No holdout data was used for training, feature selection, or tuning.
+- [ ] No private partner/course data is exposed.
+
+## Documentation
+
+- [ ] Documentation updated if necessary.
+- [ ] Feature definitions and domain applicability are explained (if applicable).
+
+## Reviewer notes
+
+<!-- Include test output, screenshots, limitations, or anything reviewers should know. -->
+
