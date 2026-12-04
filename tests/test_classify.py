@@ -64,7 +64,7 @@ def test_unlabeled_rows_are_ignored_when_training():
 
 def test_final_model_is_tuned_svm_with_feature_selection():
     F = table()
-    model = classify.train(F, COLS)
+    model = classify.train(F, COLS)[classify.ALL]
     best = model.best_estimator_
     assert best.named_steps["clf"].kernel == "rbf"
     assert model.best_params_["select__k"] in (3, "all") or model.best_params_["select__k"] < len(COLS)
@@ -76,3 +76,47 @@ def test_refuses_to_train_without_both_classes():
     F["label"] = 1
     with pytest.raises(ValueError, match="2 success and 2 fail"):
         classify.train(F, COLS)
+
+
+def two_domains() -> pd.DataFrame:
+    """Real: success has high f1. Sim: success has LOW f2 (a different reason), f3 only in sim."""
+    real = table(40, seed=3).assign(domain="real", f3=np.nan)
+    r = np.random.default_rng(4)
+    sim = table(30, seed=5).assign(domain="sim")
+    sim["f1"] = r.normal(0, 1, 30)
+    sim["f2"] = np.where(sim.label == 1, -2.0, 0.0) + r.normal(0, 0.5, 30)
+    sim["episode"] = "sim_" + sim["episode"]
+    return pd.concat([real, sim], ignore_index=True)
+
+
+def test_one_model_per_domain_and_each_episode_uses_its_own():
+    F = two_domains()
+    models = classify.train(F, COLS)
+    assert set(models) == {"real", "sim"}
+    out = classify.predict(F.drop(columns="label")).set_index("episode")
+    truth = np.where(F.label == 1, "success", "fail")
+    for d in ("real", "sim"):
+        rows = (F.domain == d).to_numpy()
+        assert (out.predicted_label.to_numpy()[rows] == truth[rows]).mean() > 0.8, d
+
+
+def test_feature_empty_in_a_domain_is_left_out_of_that_model():
+    classify.train(two_domains(), COLS)
+    bundle = classify._load()
+    assert "f3" not in bundle["models"]["real"]["feature_cols"]
+    assert "f3" in bundle["models"]["sim"]["feature_cols"]
+
+
+def test_unknown_or_missing_domain_falls_back_to_the_biggest_model():
+    classify.train(two_domains(), COLS)
+    new = table(4, seed=9).drop(columns="label").assign(domain=["real", "lab", None, "SIM "])
+    out = classify.predict(new)
+    assert out.success_prob.notna().all() and list(out.episode) == list(new.episode)
+    assert classify._load()["default"] == "real"
+
+
+def test_old_single_model_file_still_loads():
+    import joblib
+    model = classify.make_model(len(COLS), table().label).fit(table()[COLS], table().label)
+    joblib.dump({"model": model, "feature_cols": COLS}, classify.MODEL_PATH)
+    assert classify.predict(table(4)).success_prob.notna().all()
