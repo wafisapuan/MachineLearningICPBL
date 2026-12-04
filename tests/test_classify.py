@@ -120,3 +120,24 @@ def test_old_single_model_file_still_loads():
     model = classify.make_model(len(COLS), table().label).fit(table()[COLS], table().label)
     joblib.dump({"model": model, "feature_cols": COLS}, classify.MODEL_PATH)
     assert classify.predict(table(4)).success_prob.notna().all()
+
+
+def test_saved_model_records_metadata_and_describe_shows_it():
+    classify.train(two_domains(), COLS)
+    info = classify.describe().set_index("domain")
+    assert set(info.index) == {"real", "sim"}
+    assert info.loc["real", "n_train"] == 40 and info.loc["sim", "n_train"] == 30
+    assert info.loc["real", "n_success"] == 20 and info.loc["real", "n_fail"] == 20
+    assert info.loc["real", "default"] and not info.loc["sim", "default"]
+    assert 0 <= info.loc["sim", "inner_cv_accuracy"] <= 1
+    assert set(info.loc["real", "best_params"]) == {"select__k", "clf__C"}
+
+
+def test_warns_when_scikit_learn_version_differs():
+    import joblib
+    classify.train(table(), COLS)
+    bundle = joblib.load(classify.MODEL_PATH)
+    bundle["sklearn_version"] = "0.0.1"
+    joblib.dump(bundle, classify.MODEL_PATH)
+    with pytest.warns(UserWarning, match="scikit-learn 0.0.1"):
+        classify.predict(table(4))

@@ -24,8 +24,11 @@ Demo-day safety:
   - A feature column that is missing from the new data is added as NaN (then filled),
     so a feature that only exists in one environment can't crash predict().
 """
+import warnings
+
 import joblib
 import numpy as np
+import sklearn
 import pandas as pd
 from sklearn.feature_selection import SelectKBest, f_classif
 from sklearn.impute import SimpleImputer
@@ -82,13 +85,16 @@ def train(features: pd.DataFrame, feature_cols: list[str]) -> dict:
         part = labeled[dom == d]
         cols = [c for c in feature_cols if part[c].notna().any()] if set(feature_cols) <= set(part) else feature_cols
         y = part["label"].astype(int)
-        models[d] = {"model": make_model(len(cols), y).fit(_X(part, cols), y),
-                     "feature_cols": cols, "n_train": int(len(part))}
+        model = make_model(len(cols), y).fit(_X(part, cols), y)
+        models[d] = {"model": model, "feature_cols": cols, "n_train": int(len(part)),
+                     "n_success": int(y.sum()), "n_fail": int((y == 0).sum()),
+                     "best_params": model.best_params_, "inner_cv_accuracy": round(float(model.best_score_), 3)}
     if not models:
         raise ValueError("no labeled episodes with a domain to train on")
     default = max(models, key=lambda d: models[d]["n_train"])
     MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump({"models": models, "default": default}, MODEL_PATH)
+    joblib.dump({"models": models, "default": default,
+                 "sklearn_version": sklearn.__version__}, MODEL_PATH)
     return {d: m["model"] for d, m in models.items()}
 
 
@@ -97,7 +103,24 @@ def _load() -> dict:
     if "models" not in bundle:                       # file saved by an older version: one model
         bundle = {"models": {ALL: {"model": bundle["model"], "feature_cols": bundle["feature_cols"]}},
                   "default": ALL}
+    saved = bundle.get("sklearn_version")
+    if saved and saved != sklearn.__version__:
+        warnings.warn(f"classifier was trained with scikit-learn {saved} but this computer has "
+                      f"{sklearn.__version__}; run `pip install -r requirements.txt` or retrain "
+                      f"with `python scripts/train_models.py`", stacklevel=2)
     return bundle
+
+
+def describe() -> pd.DataFrame:
+    """One row per saved model: domain, training size, chosen settings, inner-CV accuracy."""
+    bundle = _load()
+    rows = []
+    for d, m in bundle["models"].items():
+        rows.append({"domain": d, "default": d == bundle["default"], "n_train": m.get("n_train"),
+                     "n_success": m.get("n_success"), "n_fail": m.get("n_fail"),
+                     "n_features": len(m["feature_cols"]), "best_params": m.get("best_params"),
+                     "inner_cv_accuracy": m.get("inner_cv_accuracy")})
+    return pd.DataFrame(rows)
 
 
 def predict(features: pd.DataFrame) -> pd.DataFrame:
