@@ -136,6 +136,31 @@ The mean gap across four fingers showed an AUC of approximately 0.75, while the 
 
 These findings suggest a possible relationship between finger control behaviour and release outcomes. However, the dataset is small, and the release-window analysis involved visual event selection and testing multiple feature variants. The results should be treated as exploratory rather than definitive evidence of generalisation.
 
+### 3.6 Simulation classifier comparison
+
+Experiments in `imran_sim_classifier.ipynb` tested which model and features give a usable simulation classifier. The phase-based release window here is detected automatically (`detect_phases(df, "sim")`), not visually selected; with it, the 4-finger gap has a single-feature AUC of 0.71 (p = 0.042).
+
+The simulation model currently trained by `train_models.py` (the real-data SVM procedure applied to the 11 whole-episode simulation features) is **no better than guessing**, and its out-of-fold probabilities are worse than random.
+
+Out-of-fold results on the 35 simulation development episodes (5-fold × 3, tuning inside the training folds). "Always fail": accuracy 0.63, balanced accuracy 0.50, AUC 0.50, Brier 0.233.
+
+| Features | Model | Balanced acc | AUC | Brier |
+|---|---|---:|---:|---:|
+| Current 11 whole-episode | SVM (current) | 0.49 | 0.57 | 0.236 |
+| Current 11 whole-episode | Logistic regression | 0.30 | 0.24 | 0.289 |
+| **Finger gap at release** | **Logistic regression** | **0.70** | **0.68** | 0.231 |
+| Finger gap at release | Random forest | 0.68 | 0.66 | 0.221 |
+| Finger gap at release | SVM (current) | 0.51 | 0.44 | 0.240 |
+| Finger gap + `thumb_hold` | Random forest | 0.55 | 0.68 | 0.210 |
+| All 14 features | Logistic regression | 0.55 | 0.55 | 0.262 |
+
+- **Recommended simulation model:** strongly regularised logistic regression (balanced class weights) on `fingers_gap_release`, the 4-finger commanded − actual gap, ±0.5 s around release. Permutation test (300 label shuffles): p = 0.023. Random forest is similar but harder to explain.
+- **More features hurt** every model (14 features vs about 28 training episodes per fold).
+- **What it catches:** bad grasps 5/6, spin-at-release 7/13; 3/13 successes are wrongly flagged. Spin failures remain the main source of error.
+- **Probabilities are only modestly informative** (Brier 0.231 vs 0.233 for a constant guess). The simulation score should not rely too heavily on `success_prob`; the current sim success weight in `metric.md` is 0.50.
+
+The real-data model is unchanged (Section 1). The two domains use different models because they fail for different reasons and carry different amounts of signal.
+
 ## 4. Holdout evaluation and disclosure
 
 The project reserves 16 episodes for holdout evaluation:
@@ -164,8 +189,8 @@ The current results do not establish that one classifier generalises across both
 
 ## 6. Remaining work
 
-- Complete and verify domain-specific classifier training and evaluation.
-- Compare real and simulation classification performance separately.
+- Switch the simulation model in `classify.py` to the Section 3.6 recommendation once `fingers_gap_release` is in the simulation feature list (planned Dec 7), then re-run `scripts/compare_classifiers.py` for per-domain numbers.
+- Agree with the score owner on how much weight the simulation `success_prob` should get (Section 3.6).
 - Confirm that each episode is routed to the correct domain-specific model in the demo pipeline.
 - Keep holdout episodes separate from all training and tuning.
 - Conduct and document the final evaluation during the practice demo on December 12.
