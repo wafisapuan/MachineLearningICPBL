@@ -126,51 +126,13 @@ def main():
     print("QUALITY METRIC")
     print("=" * 60)
 
-    # Current metric formula requires duration, max_speed,
-    # and carry_time. Fit its scaling using real development
-    # episodes only.
+    # metric.py picks its own columns per domain and saves the
+    # training values it needs, so give it the whole development table.
+    reference = metric.fit_scaling(all_rows)
 
-    metric_features = [
-        "duration",
-        "max_speed",
-        "carry_time",
-    ]
-
-    missing_metric_features = [
-        col for col in metric_features
-        if col not in all_rows.columns
-    ]
-
-    if missing_metric_features:
-        print(
-            "Metric scaling skipped. Missing columns:",
-            missing_metric_features
-        )
-    else:
-        real_rows = all_rows[
-            all_rows["domain"] == "real"
-        ].copy()
-
-        real_metric_data = real_rows[
-            metric_features
-        ].dropna()
-
-        if len(real_metric_data) > 0:
-            metric.fit_scaling(real_metric_data)
-
-            print(
-                f"Real metric scaling completed using "
-                f"{len(real_metric_data)} episodes."
-            )
-            print(
-                "Simulation metric skipped until its formula "
-                "supports simulation features."
-            )
-        else:
-            print(
-                "Metric scaling skipped: no complete real "
-                "episodes available."
-            )
+    for domain, info in reference.items():
+        print(f"[{domain}] Metric reference from {info['n_train']} episodes, "
+              f"terms: {list(info['values']) or 'success_prob only'}")
 
     # --------------------------------------------------------
     # 5. Summary
