@@ -74,7 +74,7 @@ def test_final_model_is_tuned_svm_with_feature_selection():
 def test_refuses_to_train_without_both_classes():
     F = table()
     F["label"] = 1
-    with pytest.raises(ValueError, match="2 success and 2 fail"):
+    with pytest.raises(ValueError, match="40 success and 0 fail"):
         classify.train(F, COLS)
 
 

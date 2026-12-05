@@ -137,12 +137,23 @@ def test_net_change_keeps_direction():
 
 
 def test_feature_table_shape():
-    eps = {"a": fake_episode(300), "b": fake_episode(420)}
-    table = build_table(eps, {"a": 1, "b": 0})
+    eps = {
+        "real_000001": fake_episode(300),
+        "real_000002": fake_episode(420),
+    }
+
+    labels = {
+        "real_000001": 1,
+        "real_000002": 0,
+    }
+
+    table = build_table(eps, labels)
+
     assert len(table) == 2
-    assert table.shape[1] == len(FEATURE_FUNCTIONS) + 2   # + episode, label
-
-
+    assert table.shape[1] == len(FEATURE_FUNCTIONS) + 3
+    assert set(table["domain"]) == {"real"}
+    assert set(table["label"]) == {0, 1}
+    
 def test_fixed_length():
     assert to_fixed_length(fake_episode(377)).shape == (SEQ_LEN, len(LEFT_JOINTS))
 
