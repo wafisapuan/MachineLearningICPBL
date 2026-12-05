@@ -1,47 +1,172 @@
-# Classification results (Imran)
+# Classification Results (Imran)
 
-**Task:** predict **success / fail** for robot episodes the model has never seen.
-**Code:** `src/classify.py` (final model), `scripts/compare_classifiers.py` (comparison), notebooks `imran_classic_models.ipynb`, `imran_augmentation.ipynb`, `imran_sim_grasp_features.ipynb`.
+**Task:** Predict whether a robot episode will be classified as **success** or **fail**.
 
-## 1. Final model and why
+**Code and experiments:**
+- `src/classify.py`
+- `scripts/compare_classifiers.py`
+- `scripts/train_models.py`
+- `imran_classic_models.ipynb`
+- `imran_augmentation.ipynb`
+- `imran_sim_grasp_features.ipynb`
 
-Nested cross-validation on the **40 real training episodes** (22 features; the 8 hold-out episodes are never used). Outer loop: repeated stratified 5-fold (×6); inner loop: 5-fold, choosing how many features to keep and the model's main setting. The inner loop keeps the reported score honest: choosing settings on the same data you score on would inflate it. Source: `results/classifier_comparison.csv`.
+## 1. Real-data final model and evaluation
 
-| Model | Accuracy | ROC AUC | Brier (lower = better) |
-|---|---|---|---|
-| Always "success" (baseline) | 0.575 | 0.50 | 0.244 |
+Nested cross-validation was performed on the **40 real development episodes** using the real-data feature set. The 8 real holdout episodes were not used for model selection or tuning.
+
+- Outer loop: repeated stratified 5-fold cross-validation (6 repetitions).
+- Inner loop: 5-fold cross-validation to select the number of features and model hyperparameters.
+- Source: `results/classifier_comparison.csv`.
+
+Nested cross-validation separates model selection from performance evaluation. This reduces the risk of reporting overly optimistic results from choosing and evaluating settings on the same data.
+
+| Model | Accuracy | ROC AUC | Brier score (lower is better) |
+|---|---:|---:|---:|
+| Always predict success (baseline) | 0.575 | 0.50 | 0.244 |
 | Logistic regression | 0.65 ± 0.14 | 0.71 | 0.235 |
 | Random forest | 0.71 ± 0.13 | 0.75 | 0.207 |
-| **SVM, RBF kernel (final)** | **0.75 ± 0.15** | **0.79** | **0.199** |
+| **SVM (RBF kernel)** | **0.75 ± 0.15** | **0.79** | **0.199** |
 
-**Chosen: SVM (RBF).** Best on accuracy, ranking (AUC) **and** probability quality (Brier). The last one matters because the score metric uses `success_prob`.
+**Selected model: SVM with an RBF kernel.**
 
-The final model is the whole procedure that was scored: fill missing values with the median → standardise → keep the *k* most informative features → SVM, with *k* ∈ {3, 5, 8, all} and *C* ∈ {0.3, 1, 3} chosen by inner 5-fold CV when it is trained.
+It achieved the best reported accuracy, ROC AUC, and Brier score among the compared models. Brier score is particularly relevant because the project also uses predicted success probabilities (`success_prob`).
 
-The ± is large because 40 episodes is very little data: one fold of 8 episodes moves accuracy by 12.5% per mistake.
+The evaluated model pipeline consists of:
 
-## 2. Demo-day safety
+1. Median imputation for missing feature values.
+2. Feature standardisation.
+3. Feature selection using the selected number of features.
+4. SVM classification with an RBF kernel.
 
-- **Missing values** (e.g. an episode where the hand never closes) are filled inside the model. Before, one NaN crashed `predict()`, and `train_models.py` silently dropped incomplete episodes.
-- **Missing feature columns** (a feature that only exists for one environment) are added as empty and filled, so `predict()` still runs.
-- **One model per environment:** with a `domain` column (`real` / `sim`), a separate model is trained per domain and each episode is routed to its own. Unknown domains fall back to the largest model.
-- **Version check:** the saved model records its scikit-learn version and warns on a mismatch. `classify.describe()` lists each saved model's training size, class balance, chosen settings and inner-CV accuracy.
+The inner cross-validation selects:
 
-## 3. What we learned along the way
+- Number of features: \(k \in \{3, 5, 8, \text{all}\}\)
+- Regularisation parameter: \(C \in \{0.3, 1, 3\}\)
 
-**Features** (`imran_classic_models.ipynb`, earlier 16-feature version): the grasp/carry features (`grip_hold_mean`, `sh_r_at_grasp`, `carry_err_max`) were the 3 most important by permutation importance, and lifted logistic regression from 0.62 to 0.72.
+The reported accuracy variation is relatively large because the real development dataset contains only 40 episodes. In an outer fold containing 8 episodes, one incorrect prediction changes that fold's accuracy by 12.5 percentage points.
 
-**Caution: drift with recording order.** On the real data, early episodes fail far more often than late ones (42% vs 71% success). The **episode number alone** predicts the outcome with ~0.70 accuracy, and after removing the time trend the grasp/carry features no longer separate the classes clearly. Part of what any model learns here is therefore "early vs late in the recording session" rather than the physical cause of tipping. That would not transfer to data recorded at another time. The sim data shows a similar setup change (red cube in episodes 1–24, green from 25), in successes and fails alike.
+These results are cross-validation estimates, not final holdout performance.
 
-**Augmentation** (`imran_augmentation.ipynb`): realistic augmented copies are label-safe (features move by a median 0.11 sd vs a 0.63 sd success/fail gap) but **do not improve accuracy** (logistic regression and SVM get worse, random forest +0.02–0.04 within noise). The copies are near-duplicates at the feature level. **The final model uses no augmentation.**
+## 2. Domain-aware classification
 
-**Sim grasp quality** (`imran_sim_grasp_features.ipynb`): `thumb_hold` and `fingers_on_object` explain the sim **bad-grasp** failure type (a simple rule catches 5 of 6 bad grasps and 1 of 13 successes, confirmed in the videos), but do not raise overall sim accuracy. They are used for explanation and scoring, not as tuned classifier inputs.
+The project now supports two different data domains:
 
-## 4. Hold-out (test set)
+- **Real:** bottle pick-and-place task using the left arm, recorded at approximately 30 FPS.
+- **Simulation:** red-cube pick-and-place task using the right arm, recorded at approximately 9.31–9.43 FPS.
 
-The 8 real hold-out episodes are kept for the final check. **Disclosure:** during an end-to-end pipeline test on Dec 4, `demo.py` was run once on the hold-out folder with this model: **4 of 8 correct (50%)**. With 8 episodes that is within the uncertainty of the CV estimate (0.75 ± 0.15). Nothing was changed because of it, and it will not be used to tune anything.
+The two domains have different column names, robot configurations, recording frequencies, and feature availability. Therefore, the original real-data feature pipeline cannot be applied directly to simulation data.
 
-## 5. Still to do
+The data loader and feature extraction pipeline have been updated to:
 
-- **Sim model:** waiting for the sim-format loader (it adds the `domain` column). Then `python scripts/compare_classifiers.py` reports real and sim separately, and `train_models.py` trains both.
-- **Final hold-out evaluation** at the practice demo (Dec 12), with the final feature set.
+- Load real and simulation episodes separately.
+- Preserve domain-prefixed episode IDs, such as `real_000003` and `sim_000003`.
+- Identify each episode's domain.
+- Extract domain-specific features.
+- Combine the results into a shared feature table while retaining the domain information.
+
+The combined development feature table contains **75 episodes**:
+
+| Domain | Success | Fail | Total |
+|---|---:|---:|---:|
+| Real | 23 | 17 | 40 |
+| Simulation | 13 | 22 | 35 |
+| **Total** | **36** | **39** | **75** |
+
+Some features are only available in one domain. These appear as expected domain-specific missing values in the combined feature table; they should not be interpreted as ordinary missing measurements.
+
+**Important:** The real-data SVM results in Section 1 must not be presented as simulation classification performance. Simulation classification requires its own domain-appropriate evaluation.
+
+## 3. What we learned from experiments
+
+### 3.1 Feature importance
+
+In the earlier 16-feature real-data experiment (`imran_classic_models.ipynb`), grasp and carry-related features were among the most informative:
+
+- `grip_hold_mean`
+- `sh_r_at_grasp`
+- `carry_err_max`
+
+Permutation importance suggested that these features helped distinguish successful and failed episodes. However, their apparent importance must be interpreted carefully because recording-order drift is present in the dataset.
+
+### 3.2 Recording-order drift
+
+The real dataset has a noticeable relationship between recording order and outcome:
+
+- Early episodes have a lower success rate than later episodes.
+- Episode number alone predicts the outcome with approximately 0.70 accuracy.
+- After accounting for the time trend, grasp/carry features no longer separate the classes as clearly.
+
+This suggests that the model may learn some recording-session changes rather than only the physical causes of failure. Consequently, the model's performance may not generalise to episodes recorded under different conditions or at a different time.
+
+The simulation dataset also contains a setup change: the object colour changes from red to green around episode 25. This change occurs in both success and failure episodes, so it should be considered as a possible source of domain variation rather than a direct success/failure indicator.
+
+### 3.3 Data augmentation
+
+Experiments in `imran_augmentation.ipynb` tested whether realistic augmented copies could improve classification.
+
+The augmented samples were relatively close to their original episodes in feature space:
+
+- Median feature movement: approximately 0.11 standard deviations.
+- Observed success/failure feature gap: approximately 0.63 standard deviations.
+
+However, augmentation did not produce a reliable improvement:
+
+- Logistic regression and SVM performance decreased.
+- Random forest improved by approximately 0.02–0.04, within experimental noise.
+
+**Conclusion:** The selected real-data SVM does not use augmentation.
+
+### 3.4 Simulation grasp-quality experiments
+
+Experiments in `imran_sim_grasp_features.ipynb` investigated simulation-specific grasp quality.
+
+The features `thumb_hold` and `fingers_on_object` helped explain the bad-grasp failure type:
+
+- A simple rule identified 5 of 6 observed bad-grasp episodes.
+- It also identified 1 of 13 successful episodes.
+- The observations were checked against episode videos.
+
+These features provide useful explanations of grasp-related failures, but they did not improve overall simulation classification accuracy. They should therefore be treated as exploratory explanatory or scoring features, not as proven general-purpose classifier inputs.
+
+### 3.5 Simulation finger action-state gap
+
+A separate exploratory analysis examined the difference between commanded finger actions and observed finger states around visually identified release events.
+
+The mean gap across four fingers showed an AUC of approximately 0.75, while the index-finger gap showed an AUC of approximately 0.81.
+
+These findings suggest a possible relationship between finger control behaviour and release outcomes. However, the dataset is small, and the release-window analysis involved visual event selection and testing multiple feature variants. The results should be treated as exploratory rather than definitive evidence of generalisation.
+
+## 4. Holdout evaluation and disclosure
+
+The project reserves 16 episodes for holdout evaluation:
+
+- 8 real episodes: 4 success and 4 fail.
+- 8 simulation episodes: 4 success and 4 fail.
+
+The holdout data must remain separate from feature selection, model selection, and hyperparameter tuning.
+
+**Real holdout disclosure:** On December 4, `demo.py` was run once on the real holdout folder as an end-to-end pipeline sanity test. The model predicted **4 out of 8 episodes correctly (50%)**.
+
+This result is disclosed because the holdout data was accessed. It was not used to tune the model or change the feature set. Any future final evaluation must clearly distinguish this earlier sanity check from a new, formally reported evaluation.
+
+The simulation holdout has not been established as a completed final evaluation.
+
+## 5. Limitations
+
+1. **Small dataset:** Only 40 real and 35 simulation development episodes are available.
+2. **Recording-order drift:** Outcome patterns may partly reflect changes during data collection.
+3. **Domain differences:** Real and simulation episodes use different objects, arms, schemas, and recording frequencies.
+4. **Feature availability:** Some features are domain-specific and cannot be directly shared.
+5. **Limited simulation evidence:** Exploratory simulation findings need further validation.
+6. **Holdout exposure:** The real holdout was accessed once for a pipeline sanity check, so this must be disclosed in the final report.
+
+The current results do not establish that one classifier generalises across both real and simulation environments.
+
+## 6. Remaining work
+
+- Complete and verify domain-specific classifier training and evaluation.
+- Compare real and simulation classification performance separately.
+- Confirm that each episode is routed to the correct domain-specific model in the demo pipeline.
+- Keep holdout episodes separate from all training and tuning.
+- Conduct and document the final evaluation during the practice demo on December 12.
+- Report limitations and avoid overstating performance, particularly for the small simulation dataset.

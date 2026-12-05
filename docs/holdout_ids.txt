@@ -1,8 +1,24 @@
-success/episode_000014.csv
-success/episode_000029.csv
-success/episode_000036.csv
-success/episode_000038.csv
-fail/episode_000003.csv
-fail/episode_000005.csv
-fail/episode_000015.csv
-fail/episode_000018.csv
+
+# REAL DATA — SUCCESS
+real/success/episode_000014.csv
+real/success/episode_000029.csv
+real/success/episode_000036.csv
+real/success/episode_000038.csv
+
+# REAL DATA — FAIL
+real/fail/episode_000003.csv
+real/fail/episode_000005.csv
+real/fail/episode_000015.csv
+real/fail/episode_000018.csv
+
+# SIMULATION DATA — SUCCESS
+sim/success/episode_000004.csv
+sim/success/episode_000021.csv
+sim/success/episode_000030.csv
+sim/success/episode_000031.csv
+
+# SIMULATION DATA — FAIL
+sim/fail/episode_000014.csv
+sim/fail/episode_000017.csv
+sim/fail/episode_000035.csv
+sim/fail/episode_000040.csv
