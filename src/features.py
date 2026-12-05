@@ -70,8 +70,15 @@ def _numeric_array(df: pd.DataFrame, columns: list) -> np.ndarray:
     return values
 
 
-def _domain_columns(config: dict, kind: str, joints: list) -> list:
-    """Build state/action column names for a specific domain."""
+
+def _domain_columns(
+    config: dict,
+    kind: str,
+    joints: list,
+    df: pd.DataFrame | None = None,
+) -> list:
+    """Build column names, supporting both old and standardized schemas."""
+
     if kind == "state":
         prefix = config["state_prefix"]
     elif kind == "action":
@@ -79,7 +86,34 @@ def _domain_columns(config: dict, kind: str, joints: list) -> list:
     else:
         raise ValueError(f"Unknown column kind: {kind}")
 
-    return [prefix + joint for joint in joints]
+    columns = [prefix + joint for joint in joints]
+
+    if df is None or config is not REAL_CONFIG:
+        return columns
+
+    # Resolve old real-data state columns into the standardized schema.
+    if kind == "state":
+        mapping = {
+            "l_hand_index": "left_index",
+            "l_hand_middle": "left_middle",
+            "l_hand_ring": "left_ring",
+            "l_hand_pinky": "left_pinky",
+            "l_hand_thumb_y": "left_thumb",
+            "l_hand_thumb_p": "left_thumb_aux",
+        }
+
+        standardized = [
+            "observation.state." + mapping.get(joint, joint)
+            for joint in joints
+        ]
+
+        if all(column in df.columns for column in standardized):
+            return standardized
+
+    if all(column in df.columns for column in columns):
+        return columns
+
+    return columns
 
 
 def _timestamp_arm_speed(
@@ -90,9 +124,7 @@ def _timestamp_arm_speed(
     if len(df) < 2:
         return np.array([], dtype=float)
 
-    columns = _domain_columns(
-        config, "state", config["arm_joints"]
-    )
+    columns = _domain_columns(config, "state", config["arm_joints"], df)
 
     arm = _numeric_array(df, columns)
     timestamps = _timestamps(df)
@@ -429,9 +461,41 @@ REAL_FEATURE_FUNCTIONS = [
 # Backward-compatible registry name.
 FEATURE_FUNCTIONS = REAL_FEATURE_FUNCTIONS
 
+def _with_legacy_real_aliases(df: pd.DataFrame) -> pd.DataFrame:
+    """Add legacy state.* aliases for standardized real-data columns."""
+    result = df.copy()
+
+    joint_mapping = {
+        "left_index": "l_hand_index",
+        "left_middle": "l_hand_middle",
+        "left_ring": "l_hand_ring",
+        "left_pinky": "l_hand_pinky",
+        "left_thumb": "l_hand_thumb_y",
+        "left_thumb_aux": "l_hand_thumb_p",
+    }
+
+    # Add aliases for real arm joints.
+    for joint in REAL_CONFIG["arm_joints"]:
+        standard = f"observation.state.{joint}"
+        legacy = f"state.{joint}"
+
+        if standard in result.columns and legacy not in result.columns:
+            result[legacy] = result[standard]
+
+    # Add aliases for real hand joints.
+    for standard_joint, legacy_joint in joint_mapping.items():
+        standard = f"observation.state.{standard_joint}"
+        legacy = f"state.{legacy_joint}"
+
+        if standard in result.columns and legacy not in result.columns:
+            result[legacy] = result[standard]
+
+    return result
+
 
 def extract_real_features(df: pd.DataFrame) -> dict:
     """Extract the existing real-data features."""
+    df = _with_legacy_real_aliases(df)
     ph = detect_phases(df)
 
     return {

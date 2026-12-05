@@ -19,7 +19,8 @@ RANDOM_STATE = 42
 # ---------- Labels ----------
 LABELS = {"success": 1, "fail": 0}
 
-# ---------- Real dataset ----------
+
+# ---------- Real dataset (original schema) ----------
 REAL_CONFIG = {
     "fps": 30.0,
     "arm_side": "left",
@@ -39,7 +40,8 @@ REAL_CONFIG = {
     "grip_closed": 0.8,
 }
 
-# ---------- Simulation dataset ----------
+
+# ---------- Simulation dataset (standard schema) ----------
 SIM_CONFIG = {
     "fps": 9.3,
     "arm_side": "right",
@@ -59,6 +61,59 @@ SIM_CONFIG = {
     "grip_closed": 0.7,
 }
 
+
+# ---------- Standardized CSV schema ----------
+# Both real and simulation episodes will use this column format
+# after normalization.
+
+STANDARD_STATE_PREFIX = "observation.state."
+STANDARD_ACTION_PREFIX = "action."
+
+STANDARD_REAL_CONFIG = {
+    "fps": 30.0,
+    "arm_side": "left",
+    "arm_joints": [
+        "l_sh_p", "l_sh_r", "l_sh_y",
+        "l_el_p", "l_wr_y", "l_wr_p", "l_wr_r"
+    ],
+    "finger_joints": [
+        "left_index", "left_middle",
+        "left_ring", "left_pinky"
+    ],
+    "thumb_joints": [
+        "left_thumb", "left_thumb_aux"
+    ],
+    "grip_closed": 0.8,
+}
+
+STANDARD_SIM_CONFIG = {
+    "fps": 9.3,
+    "arm_side": "right",
+    "arm_joints": [
+        "r_sh_p", "r_sh_r", "r_sh_y",
+        "r_el_p", "r_wr_y", "r_wr_p", "r_wr_r"
+    ],
+    "finger_joints": [
+        "right_index", "right_middle",
+        "right_ring", "right_pinky"
+    ],
+    "thumb_joints": [
+        "right_thumb", "right_thumb_aux"
+    ],
+    "grip_closed": 0.7,
+}
+
+
+# ---------- Domain detection ----------
+# Expected FPS values are approximate.
+REAL_FPS_TOLERANCE = 5.0
+SIM_FPS_TOLERANCE = 2.0
+
+# Simulation phase detection uses a threshold relative to
+# the maximum observed grip value.
+SIM_GRIP_THRESHOLD_RATIO = 0.5
+
+
 # ---------- Backward compatibility ----------
 # Existing real-data feature functions still use these constants.
 FPS = REAL_CONFIG["fps"]
@@ -68,14 +123,18 @@ THUMB_JOINTS = REAL_CONFIG["thumb_joints"]
 HAND_JOINTS = FINGER_JOINTS + THUMB_JOINTS
 LEFT_JOINTS = ARM_JOINTS + HAND_JOINTS
 
+
 def state(cols):
     return ["state." + c for c in cols]
+
 
 def action(cols):
     return ["action." + c for c in cols]
 
+
 # ---------- Phase detection ----------
 GRIP_CLOSED = REAL_CONFIG["grip_closed"]
+
 
 # ---------- Sequences ----------
 SEQ_LEN = 300
