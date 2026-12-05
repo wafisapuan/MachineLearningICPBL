@@ -76,6 +76,8 @@ Evidence: 35 sim training episodes (13 success / 22 fail); the 8 sim hold-out ep
 | Grasp quality | `thumb_hold`: mean thumb closure while holding (Imran, `src/grasp_features.py`) | lower | **0.20** | Videos: in bad grasps (~31% of sim failures) the cube is pinched at the fingertips and the thumb closes; in 12 of 13 successes the thumb stays open. | bad grasp vs success: AUC 0.90; success vs **all** fails: AUC 0.63, p = 0.20 |
 | ~~Efficiency~~ | `duration` | n/a | **0 (removed)** | In sim, duration does **not** separate success/fail and points the wrong way (successes are slightly longer). Including it would reward the wrong behavior. | AUC 0.43, p = 0.53 |
 
+**Recording-order drift.** In real, `duration` (ρ = −0.67) and `thumb_carry_mean` (ρ = −0.62) strongly follow the recording order, while `shoulder_settle_last1s` does not (ρ = 0.08). Later episodes succeed more often, so the efficiency and grip terms may partly reward "recorded late in the session". This is another reason release stability gets the largest quality weight.
+
 **Why these weights?** Real has three quality signals that each add information, so outcome gets 0.50 and quality 0.50 spread over three terms, ordered by evidence and by how directly they match the video failure. In sim, release smoothness covers the most common failure type and has the stronger evidence, so it gets more weight than grasp quality. Grasp quality only targets one failure type, so its AUC against all failures is low by design; it is kept because it explains bad grasps that the release term misses (score AUC 0.71 with it vs 0.69 without).
 
 ---
