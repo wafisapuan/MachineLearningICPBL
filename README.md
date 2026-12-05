@@ -44,6 +44,27 @@ The holdout episodes must not be used for training, feature selection, or hyperp
 
 The official holdout list is stored in [`docs/holdout_ids.txt`](docs/holdout_ids.txt). Do not modify it without team agreement.
 
+## Demo-day test data (from the TA, Dec 3)
+
+- Test data = a **random mix of real and sim** episodes, **unlabeled**, in **one flat folder** (no `real/` / `sim/` folders, no `real_` / `sim_` prefixes).
+- **All test CSVs use the 2nd dataset (sim) column format**, including real episodes:
+
+| Our real training columns | Demo / sim column format |
+|---|---|
+| `state.l_sh_p` (and other arm joints) | `observation.state.l_sh_p` |
+| `state.l_hand_index` / `_middle` / `_ring` / `_pinky` | `observation.state.left_index` / `left_middle` / `left_ring` / `left_pinky` |
+| `action.l_hand_index` … | `action.left_index` … |
+
+- So `demo.py` must:
+  1. read files in the sim column format (real training data is mapped to match),
+  2. **detect the environment from the data**, not from folder names, IDs or column names:
+     - frame rate: real ~30 fps, sim ~9.3 fps
+     - active hand: real = left hand closes, sim = right hand closes
+  3. send each episode to the matching feature set, classifier and score.
+- Ambiguous samples are excluded from the test data.
+- Sim labels: **fail** = the object rotates or tilts significantly after release (including while falling). We may correct ambiguous labels if we explain our rule in the presentation.
+- Evaluation is mainly qualitative: problem definition, data analysis and the reasoning behind the score.
+
 ### Domain-specific data
 
 The two datasets have different schemas and recording conditions:
