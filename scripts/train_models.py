@@ -78,45 +78,11 @@ def main():
     print("CLUSTERING")
     print("=" * 60)
 
-    # The current clustering model expects one complete
-    # feature matrix. Use only common features for this
-    # compatibility test, without modifying cluster.py.
+    # One k-means model per environment (real / sim), see src/cluster.py.
+    # The label column is ignored by cluster.fit().
+    cluster.fit(all_rows)
 
-    shared_cols = [
-        col for col in feature_cols
-        if all_rows.loc[
-            all_rows["domain"].isin(["real", "sim"]), col
-        ].notna().all()
-    ]
-
-    if len(shared_cols) > 0:
-        cluster_data = all_rows[
-            ["episode"] + shared_cols
-        ].dropna()
-
-        if len(cluster_data) >= 3:
-            try:
-                cluster.fit(cluster_data, shared_cols)
-                print(
-                    f"Clustering completed using "
-                    f"{len(shared_cols)} shared features "
-                    f"and {len(cluster_data)} episodes."
-                )
-            except Exception as error:
-                print(
-                    "Clustering skipped due to compatibility issue:"
-                )
-                print(f"{type(error).__name__}: {error}")
-        else:
-            print(
-                "Clustering skipped: insufficient complete "
-                "episodes for the current implementation."
-            )
-    else:
-        print(
-            "Clustering skipped: no common complete features "
-            "available for both domains."
-        )
+    print("\nClustering completed.")
 
     # --------------------------------------------------------
     # 4. Quality metric — Wafi
