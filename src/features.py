@@ -1,4 +1,3 @@
-
 """Domain-specific feature extraction: one episode -> one row of numbers.
 
 Owner: Akif (core features + merging).
@@ -29,6 +28,7 @@ from src.config import (
     action,
 )
 from src.phases import detect_phases
+from src.grasp_features import thumb_hold
 
 
 # =====================================================================
@@ -630,6 +630,40 @@ def sim_index_action_state_gap_mean(df):
     return float(np.abs(a - s).mean())
 
 
+# --- Release-phase features (Wafi). Need the sim release from detect_phases(df, "sim"). ---
+
+SIM_RELEASE_WINDOW_S = 0.5   # seconds before and after the release
+
+
+def sim_fingers_gap_release(df, ph):
+    """Mean (commanded - actual) position of the 4 right fingers, +-0.5 s around release.
+
+    Videos: the cube spins when the fingers lag behind the "open" command, which is the
+    official sim fail rule. Negative = fingers lag; closer to 0 = fingers follow the command.
+    Training medians: success -0.22, fail -0.33 (AUC 0.71, p = 0.042).
+    NaN if no release is found.
+    """
+    r = ph.get("release_idx")
+    if r is None:
+        return np.nan
+
+    t = _timestamps(df)
+    window = (t >= t[r] - SIM_RELEASE_WINDOW_S) & (t <= t[r] + SIM_RELEASE_WINDOW_S)
+
+    s = _numeric_array(df, _domain_columns(SIM_CONFIG, "state", SIM_CONFIG["finger_joints"]))
+    a = _numeric_array(df, _domain_columns(SIM_CONFIG, "action", SIM_CONFIG["finger_joints"]))
+
+    return float((a - s)[window].mean())
+
+
+def sim_thumb_hold(df, ph):
+    """Mean thumb closure while holding the cube (Imran, src/grasp_features.py).
+
+    Videos: in bad grasps the cube is pinched at the fingertips and the thumb closes.
+    """
+    return thumb_hold(df, ph)
+
+
 SIM_FEATURE_FUNCTIONS = [
     sim_duration,
     sim_mean_speed,
@@ -642,12 +676,16 @@ SIM_FEATURE_FUNCTIONS = [
     sim_finger_action_state_gap_mean,
     sim_finger_action_state_gap_max,
     sim_index_action_state_gap_mean,
+    sim_fingers_gap_release,
+    sim_thumb_hold,
 ]
 
 
 
 def extract_sim_features(df: pd.DataFrame) -> dict:
-    """Extract simulation features without assuming real-data phases."""
+    """Extract simulation features. Whole-episode features plus release-phase features."""
+    ph = {**detect_phases(df, "sim"), "domain": "sim"}
+
     return {
         # Shared feature names
         "duration": sim_duration(df),
@@ -663,6 +701,10 @@ def extract_sim_features(df: pd.DataFrame) -> dict:
         "finger_action_state_gap_mean": sim_finger_action_state_gap_mean(df),
         "finger_action_state_gap_max": sim_finger_action_state_gap_max(df),
         "index_action_state_gap_mean": sim_index_action_state_gap_mean(df),
+
+        # Release-phase features (used by the sim score and classifier)
+        "fingers_gap_release": sim_fingers_gap_release(df, ph),
+        "thumb_hold": sim_thumb_hold(df, ph),
     }
 
 
