@@ -200,3 +200,12 @@ def test_sim_falls_back_if_its_feature_is_empty_for_sim(monkeypatch):
 def test_default_config_puts_the_finger_gap_model_on_sim():
     assert classify.DOMAIN_MODELS["sim"] == {"model": "simple", "features": ["fingers_gap_release"]}
     assert "real" not in classify.DOMAIN_MODELS
+
+
+def test_describe_shows_model_type_and_features_per_domain(sim_uses_f2):
+    classify.train(two_domains(), COLS)
+    info = classify.describe().set_index("domain")
+    assert info.loc["sim", "model_type"] == "simple" and info.loc["sim", "features"] == "f2"
+    assert info.loc["real", "model_type"] == "svm"
+    assert pd.isna(info.loc["sim", "inner_cv_accuracy"])
+    assert set(info.loc["sim", "best_params"]) == {"clf__C"}

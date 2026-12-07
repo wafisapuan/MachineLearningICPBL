@@ -11,13 +11,17 @@ Architecture:
     - Each classifier uses only features available in its own domain.
     - Unknown or missing domains fall back to the default model.
 
-Model pipeline:
-    Median imputation -> Standardisation -> Feature selection -> RBF SVM
+Models (one per domain, see DOMAIN_MODELS):
+    real: median imputation -> standardisation -> SelectKBest -> RBF SVM,
+          k and C tuned by inner CV. Chosen by nested CV on 40 real
+          development episodes (accuracy 0.75, AUC 0.79, Brier 0.199).
+    sim:  median imputation -> standardisation -> logistic regression
+          (balanced class weights, C tuned on Brier score) on one feature,
+          fingers_gap_release. On 35 sim episodes the SVM was no better than
+          guessing; this model reaches balanced accuracy 0.70, AUC 0.68.
+    Evidence: results/classification.md (sections 1 and 3.6).
 
-The real-data SVM was selected using nested cross-validation on
-40 real development episodes. Simulation classification must be
-evaluated separately; real-data CV results do not represent
-simulation performance.
+Real-data results do not represent simulation performance, and vice versa.
 """
 
 import warnings
@@ -519,6 +523,9 @@ def describe() -> pd.DataFrame:
 
         rows.append({
             "domain": domain,
+            "model_type": info.get("model_type", "svm"),
+            "features": ", ".join(info["feature_cols"]) if len(info["feature_cols"]) <= 3
+                        else f"{len(info['feature_cols'])} features",
             "default": domain == bundle["default"],
             "n_train": info.get("n_train"),
             "n_success": info.get("n_success"),
