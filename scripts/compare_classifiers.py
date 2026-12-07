@@ -9,7 +9,8 @@ with k and the model's main setting picked by inner 5-fold CV (so the outer scor
 doesn't reward choices made on the same data). The row marked [final] is exactly the
 model src/classify.py trains for that domain (see classify.DOMAIN_MODELS).
 
-Writes results/classifier_comparison.csv.
+Writes results/classifier_comparison.csv. Takes about 15 minutes (the random forest
+and SVM are re-tuned inside every outer fold).
 """
 import sys
 import warnings

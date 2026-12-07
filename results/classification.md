@@ -154,10 +154,22 @@ Out-of-fold results on the 35 simulation development episodes (5-fold × 3, tuni
 | Finger gap + `thumb_hold` | Random forest | 0.55 | 0.68 | 0.210 |
 | All 14 features | Logistic regression | 0.55 | 0.55 | 0.262 |
 
-- **Recommended simulation model:** strongly regularised logistic regression (balanced class weights) on `fingers_gap_release`, the 4-finger commanded − actual gap, ±0.5 s around release. Permutation test (300 label shuffles): p = 0.023. Random forest is similar but harder to explain.
+- **Selected simulation model (used by `classify.py` since Dec 7, `DOMAIN_MODELS`):** strongly regularised logistic regression (balanced class weights, C chosen by inner CV on Brier score) on `fingers_gap_release`, the 4-finger commanded − actual gap, ±0.5 s around release. Permutation test (300 label shuffles): p = 0.023. Random forest is similar but harder to explain.
 - **More features hurt** every model (14 features vs about 28 training episodes per fold).
 - **What it catches:** bad grasps 5/6, spin-at-release 7/13; 3/13 successes are wrongly flagged. Spin failures remain the main source of error.
 - **Probabilities are only modestly informative** (Brier 0.231 vs 0.233 for a constant guess). The simulation score should not rely too heavily on `success_prob`; the current sim success weight in `metric.md` is 0.50.
+
+**Final per-domain check** (`scripts/compare_classifiers.py`, same nested CV as Section 1: repeated stratified 5-fold × 6, tuning inside the folds, on the official sim feature table that now includes `fingers_gap_release` and `thumb_hold`):
+
+| Simulation model (35 episodes) | Features | Accuracy | Balanced acc | ROC AUC | Brier |
+|---|---:|---:|---:|---:|---:|
+| Always predict fail (baseline) | 0 | 0.63 | 0.50 | 0.50 | 0.233 |
+| Logistic regression, all features | 13 | 0.60 ± 0.09 | 0.48 | 0.62 | 0.250 |
+| Random forest, all features | 13 | 0.48 ± 0.15 | 0.42 | 0.44 | 0.286 |
+| SVM (RBF), all features (previous sim model) | 13 | 0.59 ± 0.11 | 0.48 | 0.48 | 0.249 |
+| **Simple logistic regression on `fingers_gap_release` (final)** | **1** | **0.68 ± 0.17** | **0.71** | **0.71** | 0.235 |
+
+The final sim model is the only one clearly above guessing on accuracy, balanced accuracy and AUC. Its Brier score is about the same as a constant guess, so its probabilities rank episodes sensibly but are not sharp.
 
 The real-data model is unchanged (Section 1). The two domains use different models because they fail for different reasons and carry different amounts of signal.
 
@@ -189,7 +201,7 @@ The current results do not establish that one classifier generalises across both
 
 ## 6. Remaining work
 
-- Switch the simulation model in `classify.py` to the Section 3.6 recommendation once `fingers_gap_release` is in the simulation feature list (planned Dec 7), then re-run `scripts/compare_classifiers.py` for per-domain numbers.
+- ~~Switch the simulation model in `classify.py`~~: done (Dec 7, Section 3.6). Per-domain numbers are in `results/classifier_comparison.csv`.
 - Agree with the score owner on how much weight the simulation `success_prob` should get (Section 3.6).
 - Confirm that each episode is routed to the correct domain-specific model in the demo pipeline.
 - Keep holdout episodes separate from all training and tuning.

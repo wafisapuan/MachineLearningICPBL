@@ -1,5 +1,10 @@
-domain,n_episodes,n_features,model,accuracy,accuracy_std,roc_auc,brier
-all,40,22,Always majority class,0.575,0.0,0.5,0.244
-all,40,22,Logistic regression,0.654,0.143,0.709,0.235
-all,40,22,Random forest,0.712,0.13,0.754,0.207
-all,40,22,SVM (RBF) [final],0.746,0.146,0.786,0.199
+domain,n_episodes,model,accuracy,accuracy_std,roc_auc,brier,n_features,balanced_accuracy
+real,40,Always majority class,0.575,0.0,0.5,0.244,0,0.5
+real,40,"Logistic regression, all features",0.654,0.143,0.709,0.235,22,0.643
+real,40,"Random forest, all features",0.712,0.13,0.754,0.207,22,0.706
+real,40,"SVM (RBF), all features [final]",0.746,0.146,0.786,0.199,22,0.735
+sim,35,Always majority class,0.629,0.0,0.5,0.233,0,0.5
+sim,35,"Logistic regression, all features",0.595,0.091,0.619,0.25,13,0.481
+sim,35,"Random forest, all features",0.481,0.145,0.442,0.286,13,0.421
+sim,35,"SVM (RBF), all features",0.586,0.113,0.484,0.249,13,0.476
+sim,35,Simple logistic regression on fingers_gap_release [final],0.681,0.172,0.714,0.235,1,0.707
