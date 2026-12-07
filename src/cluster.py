@@ -70,7 +70,7 @@ DOMAIN_SETTINGS = {
         ],
         "names": {
             0: "Standard attempt",
-            1: "Long attempt (re-grasp or long reach)",
+            1: "Long attempt (re-grasp or extra reaching)",
             2: "Fast, jerky attempt",
         },
     },
