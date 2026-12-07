@@ -141,3 +141,18 @@ def test_warns_when_scikit_learn_version_differs():
     joblib.dump(bundle, classify.MODEL_PATH)
     with pytest.warns(UserWarning, match="scikit-learn 0.0.1"):
         classify.predict(table(4))
+
+
+def test_simple_model_is_regularised_balanced_logistic_regression():
+    F = table()
+    model = classify.make_simple_model(F.label).fit(F[["f1"]], F.label)
+    clf = model.best_estimator_.named_steps["clf"]
+    assert clf.class_weight == "balanced" and model.best_params_["clf__C"] in classify.SIMPLE_C_GRID
+    p = model.predict_proba(F[["f1"]])[:, 1]
+    assert ((p >= 0) & (p <= 1)).all()
+    assert p[F.label == 1].mean() > p[F.label == 0].mean()
+
+
+def test_simple_model_refuses_one_class():
+    with pytest.raises(ValueError, match="2 success and 2 fail"):
+        classify.make_simple_model([1, 1, 1, 0])

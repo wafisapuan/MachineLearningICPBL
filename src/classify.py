@@ -28,6 +28,7 @@ import pandas as pd
 import sklearn
 
 from sklearn.feature_selection import SelectKBest, f_classif
+from sklearn.linear_model import LogisticRegression
 from sklearn.impute import SimpleImputer
 from sklearn.model_selection import GridSearchCV, StratifiedKFold
 from sklearn.pipeline import Pipeline
@@ -45,6 +46,7 @@ MODEL_PATH = MODELS_DIR / "classifier.joblib"
 
 K_GRID = (3, 5, 8)
 C_GRID = (0.3, 1.0, 3.0)
+SIMPLE_C_GRID = (0.01, 0.03, 0.1, 0.3, 1.0)   # logistic regression: small C = strong regularisation
 
 ALL = "all"
 
@@ -133,6 +135,43 @@ def make_model(n_features: int, y) -> GridSearchCV:
         cv=inner_cv,
         scoring="accuracy",
         n_jobs=-1
+    )
+
+
+def make_simple_model(y) -> GridSearchCV:
+    """
+    Strongly regularised logistic regression for domains with very little
+    data (sim: 35 episodes), where the SVM's probabilities are unreliable.
+
+    Pipeline:
+        1. Median imputation
+        2. Standardisation
+        3. Logistic regression with balanced class weights; C is chosen
+           by inner CV on probability quality (Brier score), because the
+           score metric uses success_prob directly.
+
+    Same model as notebooks/imran_sim_classifier.ipynb.
+    """
+
+    y = np.asarray(y, dtype=int)
+    folds = min(5, int(np.bincount(y, minlength=2).min()))
+
+    if folds < 2:
+        raise ValueError(
+            "Need at least 2 success and 2 fail episodes to train."
+        )
+
+    pipeline = Pipeline([
+        ("impute", SimpleImputer(strategy="median", keep_empty_features=True)),
+        ("scale", StandardScaler()),
+        ("clf", LogisticRegression(class_weight="balanced", max_iter=5000)),
+    ])
+
+    return GridSearchCV(
+        estimator=pipeline,
+        param_grid={"clf__C": list(SIMPLE_C_GRID)},
+        cv=StratifiedKFold(n_splits=folds, shuffle=True, random_state=RANDOM_STATE),
+        scoring="neg_brier_score",
     )
 
 
