@@ -1,0 +1,4 @@
+cluster_id,name,duration,mean_speed,path_length,track_err,finger_closure_mean,finger_closure_max,finger_action_state_gap_mean,n_episodes,success_rate
+0,Standard attempt,-0.19,-0.48,-0.45,-0.3,-0.06,-0.09,-0.05,23,0.35
+1,Long attempt (re-grasp or extra reaching),2.41,-0.03,2.02,-1.36,0.28,0.18,-1.66,3,0.67
+2,Fast attempt with large command lag,-0.33,1.25,0.48,1.21,0.05,0.18,0.69,9,0.33
