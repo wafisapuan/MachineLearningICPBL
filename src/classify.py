@@ -147,7 +147,6 @@ def make_model(n_features: int, y) -> GridSearchCV:
         param_grid=param_grid,
         cv=inner_cv,
         scoring="accuracy",
-        n_jobs=-1
     )
 
 
