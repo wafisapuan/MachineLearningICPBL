@@ -4,9 +4,10 @@
 
 Reads results/features.csv (training episodes only; the hold-out is never in it).
 If the table has a "domain" column, each domain (real / sim) is compared separately.
-Every model is the full procedure: impute -> scale -> keep k best features -> model,
+Every model is the full procedure: impute -> scale -> (keep k best features) -> model,
 with k and the model's main setting picked by inner 5-fold CV (so the outer score
-doesn't reward choices made on the same data). The SVM is exactly src/classify.py's model.
+doesn't reward choices made on the same data). The row marked [final] is exactly the
+model src/classify.py trains for that domain (see classify.DOMAIN_MODELS).
 
 Writes results/classifier_comparison.csv.
 """
@@ -42,25 +43,31 @@ def tuned(model, grid, n_features, y, scale=True):
     return GridSearchCV(Pipeline(steps), grid, cv=StratifiedKFold(folds, shuffle=True, random_state=RANDOM_STATE))
 
 
-def compare(F: pd.DataFrame, repeats: int = 6) -> pd.DataFrame:
-    cols = [c for c in F.columns if c not in SKIP and F[c].notna().any()]
-    X, y = F[cols].astype(float), F["label"].astype(int).to_numpy()
+def compare(F: pd.DataFrame, domain: str = "all", repeats: int = 6) -> pd.DataFrame:
+    cols = [c for c in F.columns if c not in SKIP and F[c].notna().any() and F[c].nunique() > 1]
+    y = F["label"].astype(int).to_numpy()
+    model_type, final_cols = classify._choose_model(domain, cols)   # what classify.train() uses
+    svm_name = "SVM (RBF), all features" + (" [final]" if model_type == "svm" else "")
     models = {
-        "Logistic regression": tuned(LogisticRegression(max_iter=5000), {"clf__C": [0.03, 0.1, 0.3, 1]}, len(cols), y),
-        "Random forest": tuned(RandomForestClassifier(300, random_state=RANDOM_STATE),
-                               {"clf__min_samples_leaf": [1, 3]}, len(cols), y, scale=False),
-        "SVM (RBF) [final]": classify.make_model(len(cols), y),
+        "Logistic regression, all features": (tuned(LogisticRegression(max_iter=5000), {"clf__C": [0.03, 0.1, 0.3, 1]}, len(cols), y), cols),
+        "Random forest, all features": (tuned(RandomForestClassifier(300, random_state=RANDOM_STATE),
+                                              {"clf__min_samples_leaf": [1, 3]}, len(cols), y, scale=False), cols),
+        svm_name: (classify.make_model(len(cols), y), cols),
     }
+    if model_type == "simple":
+        models[f"Simple logistic regression on {', '.join(final_cols)} [final]"] = (classify.make_simple_model(y), final_cols)
     outer = RepeatedStratifiedKFold(n_splits=int(min(5, np.bincount(y).min())), n_repeats=repeats,
                                     random_state=RANDOM_STATE + 1)
     rows = [{"model": "Always majority class", "accuracy": max(y.mean(), 1 - y.mean()), "accuracy_std": 0.0,
              "roc_auc": 0.5, "brier": float(((y.mean() - y) ** 2).mean())}]
-    for name, m in models.items():
-        s = cross_validate(m, X, y, cv=outer, scoring={"acc": "accuracy", "auc": "roc_auc", "brier": "neg_brier_score"})
-        rows.append({"model": name, "accuracy": s["test_acc"].mean(), "accuracy_std": s["test_acc"].std(),
+    for name, (m, mcols) in models.items():
+        s = cross_validate(m, F[mcols].astype(float), y, cv=outer,
+                           scoring={"acc": "accuracy", "bal": "balanced_accuracy", "auc": "roc_auc", "brier": "neg_brier_score"})
+        rows.append({"model": name, "n_features": len(mcols), "accuracy": s["test_acc"].mean(),
+                     "accuracy_std": s["test_acc"].std(), "balanced_accuracy": s["test_bal"].mean(),
                      "roc_auc": s["test_auc"].mean(), "brier": -s["test_brier"].mean()})
+    rows[0].update({"n_features": 0, "balanced_accuracy": 0.5})
     out = pd.DataFrame(rows)
-    out.insert(0, "n_features", len(cols))
     out.insert(0, "n_episodes", len(F))
     return out
 
@@ -71,7 +78,7 @@ if __name__ == "__main__":
     groups = F.groupby("domain") if "domain" in F.columns else [("all", F)]
     results = []
     for domain, part in groups:
-        r = compare(part)
+        r = compare(part, domain)
         r.insert(0, "domain", domain)
         results.append(r)
         print(f"\n== {domain}: {len(part)} episodes ==")
