@@ -48,6 +48,15 @@ K_GRID = (3, 5, 8)
 C_GRID = (0.3, 1.0, 3.0)
 SIMPLE_C_GRID = (0.01, 0.03, 0.1, 0.3, 1.0)   # logistic regression: small C = strong regularisation
 
+# Per-domain model choice. Domains not listed use the SVM procedure (make_model)
+# on all usable features. Evidence: results/classification.md section 3.6 and
+# notebooks/imran_sim_classifier.ipynb (sim, 35 episodes, out-of-fold):
+#   SVM on all sim features          balanced acc 0.49-0.58, AUC 0.42-0.58
+#   logistic regression, finger gap  balanced acc 0.70,      AUC 0.68 (p = 0.023)
+DOMAIN_MODELS = {
+    "sim": {"model": "simple", "features": ["fingers_gap_release"]},
+}
+
 ALL = "all"
 
 VALID_DOMAINS = {"real", "sim"}
@@ -249,6 +258,33 @@ def _domains(
 # Training
 # ============================================================
 
+def _choose_model(domain: str, usable_cols: list[str]) -> tuple[str, list[str]]:
+    """
+    Pick the model type and features for one domain (see DOMAIN_MODELS).
+
+    If a domain's chosen features are missing or empty in the training data,
+    fall back to the SVM on all usable features and warn, so training never
+    fails right before the demo.
+    """
+
+    spec = DOMAIN_MODELS.get(domain)
+
+    if spec is None:
+        return "svm", usable_cols
+
+    chosen = [col for col in spec["features"] if col in usable_cols]
+
+    if not chosen:
+        warnings.warn(
+            f"classifier ({domain}): features {spec['features']} are missing or empty; "
+            f"falling back to the SVM on {len(usable_cols)} features",
+            stacklevel=3,
+        )
+        return "svm", usable_cols
+
+    return spec["model"], chosen
+
+
 def train(
     features: pd.DataFrame,
     feature_cols: list[str]
@@ -347,25 +383,27 @@ def train(
                 f"found {n_success} success and {n_fail} fail."
             )
 
+        model_type, usable_cols = _choose_model(domain, usable_cols)
+
         X = _X(part, usable_cols)
 
-        model = make_model(
-            n_features=len(usable_cols),
-            y=y
-        )
+        if model_type == "simple":
+            model = make_simple_model(y)
+        else:
+            model = make_model(n_features=len(usable_cols), y=y)
 
         model.fit(X, y)
 
         models[domain] = {
             "model": model,
+            "model_type": model_type,
             "feature_cols": usable_cols,
             "n_train": int(len(part)),
             "n_success": int(y.sum()),
             "n_fail": int((y == 0).sum()),
             "best_params": model.best_params_,
-            "inner_cv_accuracy": round(
-                float(model.best_score_),
-                3
+            "inner_cv_accuracy": (
+                round(float(model.best_score_), 3) if model_type == "svm" else None
             ),
         }
 

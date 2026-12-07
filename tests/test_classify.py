@@ -89,6 +89,7 @@ def two_domains() -> pd.DataFrame:
     return pd.concat([real, sim], ignore_index=True)
 
 
+@pytest.mark.filterwarnings("ignore:classifier \\(sim\\)")  # toy sim data has no finger gap -> SVM fallback (expected)
 def test_one_model_per_domain_and_each_episode_uses_its_own():
     F = two_domains()
     models = classify.train(F, COLS)
@@ -100,6 +101,7 @@ def test_one_model_per_domain_and_each_episode_uses_its_own():
         assert (out.predicted_label.to_numpy()[rows] == truth[rows]).mean() > 0.8, d
 
 
+@pytest.mark.filterwarnings("ignore:classifier \\(sim\\)")  # toy sim data has no finger gap -> SVM fallback (expected)
 def test_feature_empty_in_a_domain_is_left_out_of_that_model():
     classify.train(two_domains(), COLS)
     bundle = classify._load()
@@ -107,6 +109,7 @@ def test_feature_empty_in_a_domain_is_left_out_of_that_model():
     assert "f3" in bundle["models"]["sim"]["feature_cols"]
 
 
+@pytest.mark.filterwarnings("ignore:classifier \\(sim\\)")  # toy sim data has no finger gap -> SVM fallback (expected)
 def test_unknown_or_missing_domain_falls_back_to_the_biggest_model():
     classify.train(two_domains(), COLS)
     new = table(4, seed=9).drop(columns="label").assign(domain=["real", "lab", None, "SIM "])
@@ -122,6 +125,7 @@ def test_old_single_model_file_still_loads():
     assert classify.predict(table(4)).success_prob.notna().all()
 
 
+@pytest.mark.filterwarnings("ignore:classifier \\(sim\\)")  # toy sim data has no finger gap -> SVM fallback (expected)
 def test_saved_model_records_metadata_and_describe_shows_it():
     classify.train(two_domains(), COLS)
     info = classify.describe().set_index("domain")
@@ -156,3 +160,43 @@ def test_simple_model_is_regularised_balanced_logistic_regression():
 def test_simple_model_refuses_one_class():
     with pytest.raises(ValueError, match="2 success and 2 fail"):
         classify.make_simple_model([1, 1, 1, 0])
+
+
+@pytest.fixture
+def sim_uses_f2(monkeypatch):
+    """In two_domains(), sim success depends on f2 only."""
+    monkeypatch.setattr(classify, "DOMAIN_MODELS", {"sim": {"model": "simple", "features": ["f2"]}})
+
+
+def test_sim_uses_simple_model_on_its_chosen_feature_and_real_keeps_svm(sim_uses_f2):
+    F = two_domains()
+    classify.train(F, COLS)
+    bundle = classify._load()
+    sim, real = bundle["models"]["sim"], bundle["models"]["real"]
+    assert sim["model_type"] == "simple" and sim["feature_cols"] == ["f2"]
+    assert real["model_type"] == "svm" and real["model"].best_estimator_.named_steps["clf"].kernel == "rbf"
+    out = classify.predict(F.drop(columns="label"))
+    rows = (F.domain == "sim").to_numpy()
+    truth = np.where(F.label == 1, "success", "fail")[rows]
+    assert (out.predicted_label.to_numpy()[rows] == truth).mean() > 0.8
+
+
+def test_sim_falls_back_to_svm_with_a_warning_if_its_feature_is_missing(monkeypatch):
+    monkeypatch.setattr(classify, "DOMAIN_MODELS", {"sim": {"model": "simple", "features": ["not_in_table"]}})
+    with pytest.warns(UserWarning, match="falling back to the SVM"):
+        classify.train(two_domains(), COLS)
+    assert classify._load()["models"]["sim"]["model_type"] == "svm"
+
+
+def test_sim_falls_back_if_its_feature_is_empty_for_sim(monkeypatch):
+    monkeypatch.setattr(classify, "DOMAIN_MODELS", {"sim": {"model": "simple", "features": ["f3"]}})
+    F = two_domains()
+    F.loc[F.domain == "sim", "f3"] = np.nan
+    with pytest.warns(UserWarning, match="falling back"):
+        classify.train(F, COLS)
+    assert classify._load()["models"]["sim"]["model_type"] == "svm"
+
+
+def test_default_config_puts_the_finger_gap_model_on_sim():
+    assert classify.DOMAIN_MODELS["sim"] == {"model": "simple", "features": ["fingers_gap_release"]}
+    assert "real" not in classify.DOMAIN_MODELS
