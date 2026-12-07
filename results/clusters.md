@@ -16,7 +16,7 @@
 | Features | 7 per environment, each describing one visible part of the motion (time, speed, path, command-following, release) | Every cluster must be explainable in plain words. |
 | Preprocessing | Median fill for missing values, then standardise (mean 0, std 1) | k-means uses distances, so features must share one scale (Lecture 06). |
 | Algorithm | k-means, k = 3 (Lecture 06) | Simple, explainable by its cluster centres, and it assigns new demo episodes directly. |
-| Choosing k | Elbow + silhouette for k = 2–7, plus a direct k = 2 vs k = 3 comparison | Silhouette is highest at k = 2 (0.31 real, 0.35 sim vs 0.24 at k = 3), but k = 2 only splits slow from everything else (real: 15 vs 25). k = 3 splits those 25 into *fast, confident* (82% success) and *steady, compact* (67%). k ≥ 4 creates clusters of 1–3 episodes. We keep k = 3 for interpretability. |
+| Choosing k | Elbow + silhouette for k = 2–7, plus a direct k = 2 vs k = 3 comparison | Silhouette is highest at k = 2 (0.31 real, 0.35 sim vs 0.24 at k = 3), but k = 2 only splits slow from everything else (real: 15 vs 25). k = 3 splits those 25 into *fast* (82% success) and *medium-speed, compact* (67%). k ≥ 4 creates clusters of 1–3 episodes. We keep k = 3 for interpretability. |
 | Robustness | Compared with Gaussian mixture (EM) and hierarchical (Ward) clustering | Agreement with hierarchical: ARI 0.66 (real), 0.72 (sim). With GMM: ARI ≈ 0.4. The main groups are not an artifact of one algorithm. |
 | Stable naming | Clusters renumbered from slowest to fastest arm | Retraining always gives the same id → name mapping. |
 | Labels | Used **only after** clustering, to describe the clusters | Clustering is unsupervised. |
@@ -31,11 +31,16 @@ Values are averages in standard deviations from the average episode (+ above, �
 
 | Cluster | n | Success | Duration | Mean speed | Path | Tracking error | Release speed | Evidence for the name |
 |---|---:|---:|---:|---:|---:|---:|---:|---|
-| **0: Slow, cautious attempt** | 14 | 29% | +1.0 | −1.0 | +0.1 | −1.1 | −0.8 | Longest episodes and slowest arm; the arm follows its command closely because it moves gently. |
-| **1: Steady, compact attempt** | 15 | 67% | −0.4 | 0.0 | −0.5 | +0.1 | 0.0 | Average speed with the shortest arm path: a direct, economical movement. |
-| **2: Fast, confident attempt** | 11 | 82% | −0.7 | +1.2 | +0.6 | +1.2 | +1.0 | Fastest and shortest in time; the arm lags its command more because it moves quickly. |
+| **0: Slow attempt** | 14 | 29% | +1.0 | −1.0 | +0.1 | −1.1 | −0.8 | Longest episodes and slowest arm; the arm follows its command closely because it moves slowly. Video: in episode 2 the slowness comes from trouble at the grasp (the hand pushes the bottle before grabbing it; reaching takes 9.7 s vs ~4–5 s). |
+| **1: Medium-speed, compact attempt** | 15 | 67% | −0.4 | 0.0 | −0.5 | +0.1 | 0.0 | Average speed with the shortest arm path. |
+| **2: Fast attempt** | 11 | 82% | −0.7 | +1.2 | +0.6 | +1.2 | +1.0 | Fastest arm and shortest in time; the arm lags its command more because it moves quickly. |
 
-**Key finding: the real clusters partly reflect recording-order drift.** The *slow, cautious* cluster is mostly early recordings (median episode 9.5, vs 28 and 34 for the other two). Figure `figures/cluster_recording_order.png` shows that the three clusters line up with three recording periods: episodes 1–21 are mostly *slow*, 22–31 *fast*, 32–47 *steady*. The robot's movement style changed between sessions (for example the operator's speed or the controller settings) and stayed consistent within one session.
+**Video check** (8 real episodes: one success and one fail per cluster, plus episode 48, recorded late but in the slow cluster, and episode 12, recorded early but in the medium-speed cluster):
+- Names are kept **literal** (speed, path length), because the speed differences between clusters (mean speed 0.71 / 0.81 / 0.94) are real in the data but hard to see by eye. Words like "cautious" or "confident" were dropped because the videos do not show them.
+- Episode 2 (slow, success) is slow because of **trouble at the grasp**, not careful movement.
+- All 5 failures watched (6, 12, 25, 44, 48) show the **same failure pattern**: the bottle reaches the box but is **released from too high** and falls over. This happens in **every** cluster, so the clusters describe the arm's movement style, not the reason for failure. The release height/landing is covered by the quality metric (`metric.md`).
+
+**Key finding: the real clusters partly reflect recording-order drift.** The *slow* cluster is mostly early recordings (median episode 9.5, vs 28 and 34 for the other two). Figure `figures/cluster_recording_order.png` shows that the three clusters line up with three recording periods: episodes 1–21 are mostly *slow*, 22–31 *fast*, 32–47 *steady*. The robot's movement style changed between sessions (for example the operator's speed or the controller settings) and stayed consistent within one session.
 
 What we checked:
 - k-means on all 23 real features also separates episodes 1–21.
@@ -51,7 +56,7 @@ What we checked:
 |---|---:|---:|---:|---:|---:|---:|---:|---|
 | **0: Standard attempt** | 23 | 35% | −0.2 | −0.5 | −0.5 | −0.3 | −0.1 | Close to the average on every feature. |
 | **1: Long attempt (re-grasp or extra reaching)** | 3 | 67% | +2.4 | 0.0 | +2.0 | −1.4 | −1.7 | Episodes 3, 11 and 52, all checked in the videos. 3 and 11: the first grasp fails and the robot grasps again. 52: the hand bumps the target box before grasping. Very small cluster (3 episodes, 2 successes): it describes extra motion before the grasp, not an outcome. |
-| **2: Fast, jerky attempt** | 9 | 33% | −0.3 | +1.2 | +0.5 | +1.2 | +0.7 | Fastest arm with the largest lag behind the command, and fingers lag their command more. |
+| **2: Fast attempt with large command lag** | 9 | 33% | −0.3 | +1.2 | +0.5 | +1.2 | +0.7 | Fastest arm with the largest lag behind the command, and fingers lag their command more. Video (episode 50): the motion does not look jerky, so the name only states what the numbers show. |
 
 **Check against the sim failure types** (team video review, `sim_dataset_update.md`; development episodes only; table saved as `cluster_sim_failure_types.csv`):
 
@@ -59,7 +64,7 @@ What we checked:
 |---|---:|---:|---:|---:|---:|
 | Standard attempt | 8 | 9 | 4 | 2 | 23 |
 | Long attempt (re-grasp or extra reaching) | 2 | 0 | 1 | 0 | 3 |
-| Fast, jerky attempt | 3 | 4 | 1 | 1 | 9 |
+| Fast attempt with large command lag | 3 | 4 | 1 | 1 | 9 |
 
 Every failure type is spread over the clusters. With the current whole-episode features, the sim clusters describe **arm motion**, not the failure mechanism. The failure types are about the **fingers** (uneven opening at release, fingertip grasp), so the sim clustering will be re-run with the finger features planned for Dec 7 (`fingers_gap_release`, `thumb_hold`, `fingers_on_object`), and this check repeated.
 

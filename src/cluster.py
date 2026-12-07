@@ -52,9 +52,9 @@ DOMAIN_SETTINGS = {
         ],
         # Cluster 0 = slowest arm ... cluster k-1 = fastest arm.
         "names": {
-            0: "Slow, cautious attempt",
-            1: "Steady, compact attempt",
-            2: "Fast, confident attempt",
+            0: "Slow attempt",
+            1: "Medium-speed, compact attempt",
+            2: "Fast attempt",
         },
     },
     "sim": {
@@ -71,7 +71,7 @@ DOMAIN_SETTINGS = {
         "names": {
             0: "Standard attempt",
             1: "Long attempt (re-grasp or extra reaching)",
-            2: "Fast, jerky attempt",
+            2: "Fast attempt with large command lag",
         },
     },
 }
