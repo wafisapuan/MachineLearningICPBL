@@ -1,0 +1,4 @@
+cluster_id,name,duration,mean_speed,path_length,track_err,carry_err_max,release_speed,settle_abs,n_episodes,success_rate
+0,"Slow, cautious attempt",0.99,-1.02,0.08,-1.05,-1.0,-0.77,-0.16,14,0.29
+1,"Steady, compact attempt",-0.42,0.03,-0.48,0.09,0.16,0.01,0.39,15,0.67
+2,"Fast, confident attempt",-0.68,1.25,0.56,1.22,1.06,0.96,-0.33,11,0.82
