@@ -76,6 +76,10 @@ The two datasets have different schemas and recording conditions:
 | Action prefix | `action.` | `action.` |
 | Approximate FPS | 30 | 9.31–9.43 |
 | Object | Bottle | Red cube |
+| Hand columns (order differs) | `index, middle, pinky, ring, thumb_y, thumb_p` | `thumb, thumb_aux, index, middle, ring, pinky` |
+| Thumb columns | `thumb_y` (rotation), `thumb_p` (bending) | `thumb_aux` (rotation), `thumb` (bending) |
+
+Always read columns **by name, not by position**: the hand joints have different names and order in the two datasets, while the arm joints (`sh_p, sh_r, sh_y, el_p, wr_y, wr_p, wr_r`) are the same. The loader renames real columns to the sim format; the thumb mapping (`l_hand_thumb_y` → `left_thumb_aux`, `l_hand_thumb_p` → `left_thumb`, same for the right hand) follows the TA's Dec 8 answer.
 
 The loader identifies the domain and creates domain-prefixed episode IDs, such as `real_000003` and `sim_000003`. This prevents ID collisions between datasets.
 
