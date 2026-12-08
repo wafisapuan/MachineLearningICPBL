@@ -186,7 +186,24 @@ The holdout data must remain separate from feature selection, model selection, a
 
 This result is disclosed because the holdout data was accessed. It was not used to tune the model or change the feature set. Any future final evaluation must clearly distinguish this earlier sanity check from a new, formally reported evaluation.
 
+**Second, smaller exposure:** on December 5, a quick demo test on a hand-picked folder accidentally included two holdout files (real episode 14 and simulation episode 14). Their predictions were printed but not scored against the labels, and nothing was changed because of them.
+
 The simulation holdout has not been established as a completed final evaluation.
+
+### How the final holdout check is run (December 12, once)
+
+On the final `main`, after `python scripts/build_features.py` and `python scripts/train_models.py`:
+
+```
+python scripts/evaluate_holdout.py --final
+```
+
+- It evaluates `data/holdout` only, and refuses to run on that folder without `--final`, so the holdout cannot be evaluated by accident.
+- It reports, **separately for real and simulation**: accuracy, balanced accuracy, ROC AUC, Brier score, and how many successes and fails were caught or missed. For simulation fails it also shows the failure type from the team's video review.
+- It writes `results/holdout_predictions.csv` and `results/holdout_summary.csv` and prints a markdown table to paste below.
+- With 8 episodes per domain, one prediction moves accuracy by 12.5 percentage points, so the holdout is a sanity check of the cross-validation estimates (Sections 1 and 3.6), not a more precise number.
+
+**Final holdout results:** *(to be filled in on December 12)*
 
 ## 5. Limitations
 
