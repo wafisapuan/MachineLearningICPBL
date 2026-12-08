@@ -92,3 +92,72 @@ def test_mirror_flips_only_roll_and_yaw():
 def test_mirroring_twice_gives_the_original():
     df = _tiny_episode()
     pd.testing.assert_frame_equal(mirror_episode(mirror_episode(df)), df)
+
+
+# --- Real training episodes through the pipeline ------------------------------
+# Needs the dataset in data/raw (git-ignored), so these skip on a fresh clone.
+
+from src.config import DATA_RAW  # noqa: E402
+from src.features import build_table  # noqa: E402
+from src.load import load_folder  # noqa: E402
+
+ARM_FIX_PENDING = pytest.mark.xfail(
+    strict=True,
+    reason="Waiting for the left/right-arm fix: the pipeline still assumes "
+           "real = left arm and sim = right arm. Remove this marker when the fix is merged.",
+)
+
+
+def _sample_files(per_group: int = 2) -> list[Path]:
+    """The first few training episodes of each domain and label (never the hold-out)."""
+    files = []
+    for domain in ("real", "sim"):
+        for label in ("success", "fail"):
+            files += sorted((DATA_RAW / domain / label).glob("*.csv"))[:per_group]
+    return files
+
+
+SAMPLES = _sample_files()
+needs_data = pytest.mark.skipif(not SAMPLES, reason="dataset not found in data/raw")
+
+
+def _write(folder: Path, files: list[Path], mirror_times: int) -> Path:
+    """Copy episodes into folder/<domain>/<label>/, mirrored the given number of times."""
+    for f in files:
+        df = pd.read_csv(f)
+        for _ in range(mirror_times):
+            df = mirror_episode(df)
+        target = folder / f.parent.parent.name / f.parent.name
+        target.mkdir(parents=True, exist_ok=True)
+        df.to_csv(target / f.name, index=False)
+    return folder
+
+
+def _features(folder: Path) -> pd.DataFrame:
+    episodes, labels = load_folder(folder)
+    return build_table(episodes, labels).sort_values("episode").reset_index(drop=True)
+
+
+def _assert_same_features(a: pd.DataFrame, b: pd.DataFrame) -> None:
+    assert list(a["episode"]) == list(b["episode"])  # the episode ID carries the domain
+    assert list(a.columns) == list(b.columns)
+    numeric = a.select_dtypes("number").columns
+    for column in numeric:
+        assert np.allclose(a[column], b[column], rtol=1e-6, atol=1e-9, equal_nan=True), column
+
+
+@needs_data
+def test_double_mirror_through_the_pipeline_changes_nothing(tmp_path):
+    """Checks the test setup itself: mirroring twice must give identical features."""
+    original = _features(_write(tmp_path / "original", SAMPLES, 0))
+    twice = _features(_write(tmp_path / "twice", SAMPLES, 2))
+    _assert_same_features(original, twice)
+
+
+@needs_data
+@ARM_FIX_PENDING
+@pytest.mark.parametrize("path", SAMPLES, ids=lambda p: f"{p.parent.parent.name}-{p.parent.name}-{p.stem}")
+def test_mirrored_episode_keeps_its_domain_and_features(tmp_path, path):
+    original = _features(_write(tmp_path / "original", [path], 0))
+    mirrored = _features(_write(tmp_path / "mirrored", [path], 1))
+    _assert_same_features(original, mirrored)
