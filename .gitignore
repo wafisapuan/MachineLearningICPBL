@@ -25,3 +25,6 @@ Thumbs.db
 # Large or temporary outputs
 results/demo_results.csv
 *.log
+
+# Scratch output of scripts/evaluate_holdout.py --data (the hold-out results are committed)
+results/evaluation_*.csv
