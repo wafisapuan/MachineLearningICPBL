@@ -18,15 +18,15 @@ git pull origin main
 Use descriptive branch names:
 
 ```bash
-git checkout -b feature/your-feature-name
+git checkout -b <your-name>/<topic>
 ```
 
 Examples:
 
-- `feature/sim-finger-features`
-- `fix/loader-validation`
-- `docs/update-project-overview`
-- `test/feature-pipeline`
+- `wafi/sim-finger-features`
+- `akif/loader-validation`
+- `elisya/clustering`
+- `imran/holdout-evaluation`
 
 ### Commit changes
 
@@ -35,7 +35,7 @@ Use clear commit messages:
 ```bash
 git add src/features.py
 git commit -m "Add simulation finger features"
-git push -u origin feature/sim-finger-features
+git push -u origin wafi/sim-finger-features
 ```
 
 ### Open a pull request
@@ -124,6 +124,9 @@ The data pipeline must support both real and simulation episodes.
 | State prefix | `state.` | `observation.state.` |
 | Action prefix | `action.` | `action.` |
 | Approximate FPS | 30 | 9.31–9.43 |
+| Thumb columns | `thumb_y` (rotation), `thumb_p` (bending) | `thumb_aux` (rotation), `thumb` (bending) |
+
+Read columns by name, never by position (hand joint order differs between datasets).
 
 The domain-specific configurations are defined in:
 
