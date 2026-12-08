@@ -136,6 +136,7 @@ Some features are specific to one domain. Therefore, `NaN` values in features th
 | Observed FPS | 30 | Approximately 9.31–9.43 |
 | Object | Bottle | Red cube |
 | Finger columns | `l_hand_index`, etc. | `right_index`, etc. |
+| Thumb columns | `thumb_y` (rotation), `thumb_p` (bending) | `thumb_aux` (rotation), `thumb` (bending) |
 
 Important:
 
