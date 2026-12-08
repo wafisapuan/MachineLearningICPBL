@@ -1,4 +1,3 @@
-
 """
 Loading, normalizing, and validating real and simulation episodes.
 
@@ -54,15 +53,15 @@ def _standardize_column(column: str) -> str:
         "l_hand_middle": "left_middle",
         "l_hand_ring": "left_ring",
         "l_hand_pinky": "left_pinky",
-        "l_hand_thumb_y": "left_thumb",
-        "l_hand_thumb_p": "left_thumb_aux",
+        "l_hand_thumb_y": "left_thumb_aux",   # rotation (TA, Dec 8)
+        "l_hand_thumb_p": "left_thumb",       # bending
 
         "r_hand_index": "right_index",
         "r_hand_middle": "right_middle",
         "r_hand_ring": "right_ring",
         "r_hand_pinky": "right_pinky",
-        "r_hand_thumb_y": "right_thumb",
-        "r_hand_thumb_p": "right_thumb_aux",
+        "r_hand_thumb_y": "right_thumb_aux",   # rotation (TA, Dec 8)
+        "r_hand_thumb_p": "right_thumb",       # bending
     }
 
     joint = hand_mapping.get(joint, joint)
