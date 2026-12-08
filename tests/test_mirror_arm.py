@@ -161,3 +161,48 @@ def test_mirrored_episode_keeps_its_domain_and_features(tmp_path, path):
     original = _features(_write(tmp_path / "original", [path], 0))
     mirrored = _features(_write(tmp_path / "mirrored", [path], 1))
     _assert_same_features(original, mirrored)
+
+
+# --- demo.py end to end --------------------------------------------------------
+# Also needs the trained models in models/ (git-ignored): run scripts/train_models.py first.
+
+from src.config import MODELS_DIR  # noqa: E402
+
+needs_models = pytest.mark.skipif(
+    not (MODELS_DIR / "classifier.joblib").exists(),
+    reason="trained models not found in models/",
+)
+DEMO_COLUMNS = ["episode", "predicted_label", "success_prob", "cluster_name", "score"]
+
+
+def _demo(folder: Path) -> pd.DataFrame:
+    import demo
+    out = demo.run(str(folder))
+    return out[DEMO_COLUMNS].sort_values("episode").reset_index(drop=True)
+
+
+@needs_data
+@needs_models
+@ARM_FIX_PENDING
+def test_demo_gives_the_same_answer_for_the_other_arm(tmp_path):
+    original = _demo(_write(tmp_path / "original", SAMPLES, 0))
+    mirrored = _demo(_write(tmp_path / "mirrored", SAMPLES, 1))
+    pd.testing.assert_frame_equal(original, mirrored, rtol=1e-6)
+
+
+@needs_data
+@needs_models
+@pytest.mark.xfail(
+    strict=True,
+    reason="Waiting for per-episode error handling in demo.py: today one bad file "
+           "stops the whole run. Remove this marker when that is merged.",
+)
+def test_one_bad_file_does_not_stop_the_demo(tmp_path):
+    folder = tmp_path / "mixed"
+    folder.mkdir()
+    good = SAMPLES[0]
+    (folder / good.name).write_bytes(good.read_bytes())
+    (folder / "episode_999999.csv").write_text("timestamp,nothing_useful\n0.0,1\n0.1,2\n")
+    import demo
+    out = demo.run(str(folder))  # must not raise
+    assert out["episode"].astype(str).str.endswith(good.stem.split("_")[-1]).any()
