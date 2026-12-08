@@ -47,3 +47,29 @@ def test_one_class_domain_gives_na_instead_of_crashing():
 def test_markdown_table_has_one_row_per_domain():
     md = ev.to_markdown(ev.summarize(preds())).splitlines()
     assert len(md) == 2 + 3 and md[2].startswith("| real | 4 (2 success / 2 fail) | 0.75 |")
+
+
+def test_holdout_is_refused_without_final(tmp_path, monkeypatch):
+    hold = tmp_path / "holdout"
+    (hold / "sim" / "fail").mkdir(parents=True)
+    monkeypatch.setattr(ev, "DATA_HOLDOUT", hold)
+    for path in (hold, hold / "sim", hold / "sim" / "fail"):
+        with pytest.raises(SystemExit, match="evaluated once"):
+            ev.check_target(str(path), final=False)
+
+
+def test_final_always_means_the_holdout(tmp_path, monkeypatch):
+    hold = tmp_path / "holdout"
+    hold.mkdir()
+    monkeypatch.setattr(ev, "DATA_HOLDOUT", hold)
+    assert ev.check_target(None, final=True) == hold
+    assert ev.check_target(str(hold), final=True) == hold
+    with pytest.raises(SystemExit, match="leave out --data"):
+        ev.check_target(str(tmp_path / "raw"), final=True)
+
+
+def test_other_folders_are_allowed_and_a_folder_is_required(tmp_path, monkeypatch):
+    monkeypatch.setattr(ev, "DATA_HOLDOUT", tmp_path / "holdout")
+    assert ev.check_target(str(tmp_path / "raw"), final=False) == tmp_path / "raw"
+    with pytest.raises(SystemExit, match="--data"):
+        ev.check_target(None, final=False)
