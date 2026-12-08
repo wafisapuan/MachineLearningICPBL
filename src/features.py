@@ -98,8 +98,8 @@ def _domain_columns(
             "l_hand_middle": "left_middle",
             "l_hand_ring": "left_ring",
             "l_hand_pinky": "left_pinky",
-            "l_hand_thumb_y": "left_thumb",
-            "l_hand_thumb_p": "left_thumb_aux",
+            "l_hand_thumb_y": "left_thumb_aux",   # rotation (TA, Dec 8)
+            "l_hand_thumb_p": "left_thumb",       # bending
         }
 
         standardized = [
@@ -470,8 +470,8 @@ def _with_legacy_real_aliases(df: pd.DataFrame) -> pd.DataFrame:
         "left_middle": "l_hand_middle",
         "left_ring": "l_hand_ring",
         "left_pinky": "l_hand_pinky",
-        "left_thumb": "l_hand_thumb_y",
-        "left_thumb_aux": "l_hand_thumb_p",
+        "left_thumb": "l_hand_thumb_p",       # bending (TA, Dec 8)
+        "left_thumb_aux": "l_hand_thumb_y",   # rotation
     }
 
     # Add aliases for real arm joints.
