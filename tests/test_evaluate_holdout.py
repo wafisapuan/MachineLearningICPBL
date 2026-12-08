@@ -73,3 +73,26 @@ def test_other_folders_are_allowed_and_a_folder_is_required(tmp_path, monkeypatc
     assert ev.check_target(str(tmp_path / "raw"), final=False) == tmp_path / "raw"
     with pytest.raises(SystemExit, match="--data"):
         ev.check_target(None, final=False)
+
+
+def test_failure_types_only_for_sim_fails():
+    assert ev.failure_type("sim_000014", "sim", 0) == "bad grasp"
+    assert ev.failure_type("sim_000017", "sim", 0) == "spin at release"
+    assert ev.failure_type("sim_000041", "sim", 0) == "hits box"
+    assert ev.failure_type("sim_000099", "sim", 0) == "not reviewed"
+    assert ev.failure_type("sim_000014", "sim", 1) is None          # successes have no failure type
+    assert ev.failure_type("real_000014", "real", 0) is None        # real fails were not reviewed per episode
+
+
+def test_sim_holdout_fails_all_have_a_reviewed_type():
+    for n in (14, 17, 35, 40):                                      # sim hold-out fails (docs/holdout_ids.txt)
+        assert ev.failure_type(f"sim_{n:06d}", "sim", 0) != "not reviewed"
+
+
+def test_failure_breakdown_counts_caught_and_missed():
+    p = pd.DataFrame({"episode": ["sim_000014", "sim_000040", "sim_000017", "sim_000003"],
+                      "predicted_label": ["fail", "success", "fail", "success"],
+                      "failure_type": ["bad grasp", "bad grasp", "spin at release", None]})
+    b = ev.failure_breakdown(p).set_index("failure_type")
+    assert b.loc["bad grasp"].tolist() == [2, 1, 1] and b.loc["spin at release"].tolist() == [1, 1, 0]
+    assert ev.failure_breakdown(p.iloc[3:]).empty

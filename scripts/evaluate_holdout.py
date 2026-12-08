@@ -30,6 +30,34 @@ from src.features import build_table  # noqa: E402
 from src.load import load_folder  # noqa: E402
 
 
+# Sim failure types from the team's video review (sim_dataset_update.md), training + hold-out.
+# Real failures were not reviewed one by one, so real episodes get no type.
+SIM_FAILURE_TYPES = {
+    **{n: "spin at release" for n in (13, 16, 17, 18, 19, 22, 26, 29, 35, 37, 38, 42, 45, 46, 50)},
+    **{n: "bad grasp" for n in (11, 14, 23, 25, 34, 40, 53, 55)},
+    **{n: "hits box" for n in (41, 47, 51)},
+}
+
+
+def failure_type(episode: str, domain: str, true_label: int):
+    """The reviewed failure type of a sim fail episode, else None."""
+    if domain != "sim" or true_label != 0:
+        return None
+    return SIM_FAILURE_TYPES.get(int(str(episode)[-6:]), "not reviewed")
+
+
+def failure_breakdown(pred: pd.DataFrame) -> pd.DataFrame:
+    """For each sim failure type: how many fails, how many caught (predicted fail)."""
+    fails = pred[pred["failure_type"].notna()]
+    if fails.empty:
+        return pd.DataFrame(columns=["failure_type", "fails", "caught", "missed"])
+    caught = fails["predicted_label"] == "fail"
+    out = (fails.assign(caught=caught, missed=~caught)
+                .groupby("failure_type")[["caught", "missed"]].sum().astype(int))
+    out.insert(0, "fails", out["caught"] + out["missed"])
+    return out.reset_index()
+
+
 def check_target(data_dir, final: bool) -> Path:
     """Which folder to evaluate. The hold-out needs --final; --final means the hold-out."""
     if final:
@@ -57,6 +85,7 @@ def per_episode(data_dir) -> pd.DataFrame:
     out.insert(1, "domain", features["domain"].to_numpy())
     out.insert(2, "true_label", out["episode"].map(labels).astype(int))
     out["correct"] = (out["predicted_label"] == np.where(out["true_label"] == 1, "success", "fail"))
+    out["failure_type"] = [failure_type(e, d, y) for e, d, y in zip(out["episode"], out["domain"], out["true_label"])]
     return out
 
 
@@ -121,9 +150,14 @@ def main(argv=None):
 
     print(f"\nEvaluated {len(pred)} episodes from {target}\n")
     print(to_markdown(summary))
+    types = failure_breakdown(pred)
+    if len(types):
+        print("\nSim failures by type (from the team's video review):")
+        print(types.to_string(index=False))
     wrong = pred[~pred["correct"]]
     print(f"\nWrong predictions ({len(wrong)}):")
-    print(wrong[["episode", "domain", "true_label", "predicted_label", "success_prob", "cluster_name", "score"]]
+    print(wrong[["episode", "domain", "true_label", "predicted_label", "success_prob", "failure_type",
+                 "cluster_name", "score"]]
           .to_string(index=False) if len(wrong) else "  none")
     print(f"\n-> {prefix}_predictions.csv, {prefix}_summary.csv")
 
