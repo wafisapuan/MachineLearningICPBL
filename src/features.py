@@ -17,6 +17,7 @@ How to add a feature:
 
 import numpy as np
 import pandas as pd
+from src.load import normalize_active_arm
 
 from src.config import (
     REAL_CONFIG,
@@ -494,8 +495,11 @@ def _with_legacy_real_aliases(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def extract_real_features(df: pd.DataFrame) -> dict:
-    """Extract the existing real-data features."""
+    """Extract real-data features after active-arm normalization."""
+
+    df = normalize_active_arm(df, "real")
     df = _with_legacy_real_aliases(df)
+
     ph = detect_phases(df)
 
     return {
@@ -683,7 +687,10 @@ SIM_FEATURE_FUNCTIONS = [
 
 
 def extract_sim_features(df: pd.DataFrame) -> dict:
-    """Extract simulation features. Whole-episode features plus release-phase features."""
+    """Extract simulation features after active-arm normalization."""
+
+    df = normalize_active_arm(df, "sim")
+
     ph = {**detect_phases(df, "sim"), "domain": "sim"}
 
     return {
@@ -702,7 +709,7 @@ def extract_sim_features(df: pd.DataFrame) -> dict:
         "finger_action_state_gap_max": sim_finger_action_state_gap_max(df),
         "index_action_state_gap_mean": sim_index_action_state_gap_mean(df),
 
-        # Release-phase features (used by the sim score and classifier)
+        # Release-phase features
         "fingers_gap_release": sim_fingers_gap_release(df, ph),
         "thumb_hold": sim_thumb_hold(df, ph),
     }
