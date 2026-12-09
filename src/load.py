@@ -11,6 +11,7 @@ import pandas as pd
 import warnings
 
 from src.config import (
+    MIRROR_FLIP_JOINTS,
     LABELS,
     REAL_FPS_TOLERANCE,
     SIM_FPS_TOLERANCE,
@@ -438,12 +439,7 @@ def normalize_active_arm(
 
     # Correct mirrored joint directions after swapping.
     # Pitch joints are intentionally excluded.
-    mirrored_joints = (
-        "sh_r",
-        "sh_y",
-        "wr_y",
-        "wr_r",
-    )
+    mirrored_joints = MIRROR_FLIP_JOINTS
 
     for prefix in prefixes:
         for side in ("l", "r"):
@@ -582,9 +578,32 @@ def _read_episode(
     return eid, normalized
 
 
+def _read_or_skip(
+    file_path: Path,
+    fallback_domain: str | None,
+    skipped: list | None,
+):
+    """Read one episode. If `skipped` is a list, a file that cannot be read is
+    recorded there with a warning and None is returned, instead of raising."""
+
+    if skipped is None:
+        return _read_episode(file_path, fallback_domain=fallback_domain)
+
+    try:
+        return _read_episode(file_path, fallback_domain=fallback_domain)
+    except Exception as error:  # any unreadable file: skip it, keep the rest
+        warnings.warn(
+            f"Skipping {file_path.name}: {error}",
+            RuntimeWarning,
+        )
+        skipped.append((file_path.name, str(error)))
+        return None
+
+
 def _load_labeled_folder(
     folder: Path,
     domain: str | None = None,
+    skipped: list | None = None,
 ) -> tuple[dict[str, pd.DataFrame], dict[str, int | None]]:
     """Load labeled episodes and verify their detected domains."""
 
@@ -600,10 +619,12 @@ def _load_labeled_folder(
 
         for file_path in sorted(label_folder.glob("*.csv")):
 
-            eid, df = _read_episode(
-                file_path,
-                fallback_domain=domain,
-            )
+            result = _read_or_skip(file_path, domain, skipped)
+
+            if result is None:
+                continue
+
+            eid, df = result
 
             if eid in episodes:
                 raise ValueError(
@@ -620,6 +641,7 @@ def _load_labeled_folder(
 
 def load_folder(
     folder,
+    skipped: list | None = None,
 ) -> tuple[dict[str, pd.DataFrame], dict[str, int | None]]:
     """
     Load episodes from supported folder structures.
@@ -644,6 +666,10 @@ def load_folder(
        folder/*.csv
 
     Every loaded episode is normalized into the standardized schema.
+
+    If `skipped` is a list (demo day), files that cannot be read are skipped
+    with a warning and recorded there as (file name, reason). By default
+    (training) any unreadable file raises an error.
 
     Returns:
         episodes: {canonical_episode_id: DataFrame}
@@ -679,6 +705,7 @@ def load_folder(
             domain_episodes, domain_labels = _load_labeled_folder(
                 folder / domain,
                 domain=domain,
+                skipped=skipped,
             )
 
             overlap = episodes.keys() & domain_episodes.keys()
@@ -701,6 +728,7 @@ def load_folder(
         episodes, labels = _load_labeled_folder(
             folder,
             domain=folder.name,
+            skipped=skipped,
         )
 
     # Case 3: Legacy success/fail folders
@@ -709,14 +737,19 @@ def load_folder(
         for label in LABELS
     ):
 
-        episodes, labels = _load_labeled_folder(folder)
+        episodes, labels = _load_labeled_folder(folder, skipped=skipped)
 
     # Case 4: Flat unlabeled folder
     else:
 
         for file_path in sorted(folder.glob("*.csv")):
 
-            eid, df = _read_episode(file_path)
+            result = _read_or_skip(file_path, None, skipped)
+
+            if result is None:
+                continue
+
+            eid, df = result
 
             if eid in episodes:
                 raise ValueError(
@@ -727,6 +760,11 @@ def load_folder(
             labels[eid] = None
 
     if not episodes:
+        if skipped:
+            raise ValueError(
+                f"No readable episodes in {folder}: all "
+                f"{len(skipped)} CSV files were skipped."
+            )
         raise FileNotFoundError(
             f"No CSV files found in {folder}"
         )
