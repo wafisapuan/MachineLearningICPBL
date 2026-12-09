@@ -2,7 +2,7 @@
 
 Original CSV recordings are private course/industry-partner data. **Never commit raw CSV files or share them publicly.**
 
-> **Demo day:** test files arrive as one flat, unlabeled folder in the **sim column format** (real episodes included). The program detects real vs sim from the data (frame rate + active hand). See README, "Demo-day test data".
+> **Demo day:** test files arrive as one flat, unlabeled folder in the **sim column format** (real episodes included). The program detects real vs sim from the data (frame rate, then hand closure), works with either arm, and skips unreadable files with a warning. See README, "Demo-day test data".
 
 ## 1. Dataset overview
 
