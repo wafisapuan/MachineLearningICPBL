@@ -1,4 +1,3 @@
-
 """Shared constants and domain-specific configurations."""
 
 from pathlib import Path
@@ -103,6 +102,12 @@ STANDARD_SIM_CONFIG = {
     "grip_closed": 0.7,
 }
 
+
+# ---------- Left/right arm mirroring ----------
+# Arm joints whose sign flips between the left and the right arm (roll and yaw).
+# Pitch joints and fingers keep their sign. Used by src/load.py (normalize_active_arm)
+# and by tests/test_mirror_arm.py, so the code and the test always agree.
+MIRROR_FLIP_JOINTS = ("sh_r", "sh_y", "wr_y", "wr_r")
 
 # ---------- Domain detection ----------
 # Expected FPS values are approximate.
