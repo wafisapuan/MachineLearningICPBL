@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import warnings
 
 from src.config import (
     LABELS,
@@ -186,6 +187,38 @@ def _finger_columns(df: pd.DataFrame, hand: str) -> list[str]:
 
     return candidates
 
+def _max_finger_closure(df: pd.DataFrame) -> float:
+    """
+    Return the maximum finger-closure score across both hands.
+
+    This is used as secondary domain evidence.
+    It does not assume that a particular hand belongs to a domain.
+    """
+
+    hand_scores = []
+
+    for hand in ("left", "right"):
+        columns = _finger_columns(df, hand)
+
+        if not columns:
+            continue
+
+        fingers = df[columns].apply(
+            pd.to_numeric,
+            errors="coerce",
+        )
+
+        frame_closure = fingers.mean(axis=1).dropna()
+
+        if not frame_closure.empty:
+            hand_scores.append(
+                float(frame_closure.abs().max())
+            )
+
+    if not hand_scores:
+        return np.nan
+
+    return max(hand_scores)
 
 def detect_active_hand(df: pd.DataFrame) -> str | None:
     """
@@ -247,91 +280,256 @@ def detect_active_hand(df: pd.DataFrame) -> str | None:
 
     return "left" if left_score > right_score else "right"
 
+def detect_active_side(df: pd.DataFrame) -> str | None:
+    """
+    Detect the active arm using finger movement range.
+
+    Returns:
+        "left", "right", or None if evidence is insufficient.
+    """
+
+    spans = {}
+
+    for hand in ("left", "right"):
+        columns = _finger_columns(df, hand)
+
+        if not columns:
+            continue
+
+        fingers = df[columns].apply(
+            pd.to_numeric,
+            errors="coerce",
+        )
+
+        values = fingers.to_numpy(dtype=float)
+
+        finger_spans = []
+
+        for index in range(values.shape[1]):
+            column_values = values[:, index]
+            column_values = column_values[np.isfinite(column_values)]
+
+            if len(column_values) > 0:
+                finger_spans.append(
+                    float(np.max(column_values) - np.min(column_values))
+                )
+
+        if finger_spans:
+            spans[hand] = float(np.mean(finger_spans))
+
+    if not spans:
+        return None
+
+    if len(spans) == 1:
+        hand = next(iter(spans))
+
+        return hand if spans[hand] >= 1e-8 else None
+
+    left_span = spans["left"]
+    right_span = spans["right"]
+
+    strongest = max(left_span, right_span)
+    weakest = min(left_span, right_span)
+
+    if strongest < 1e-8:
+        return None
+
+    if strongest < weakest * 1.2:
+        return None
+
+    return "left" if left_span > right_span else "right"
+
+
+def normalize_active_arm(
+    df: pd.DataFrame,
+    domain: str,
+) -> pd.DataFrame:
+    """
+    Normalize the active arm to the side expected by the feature pipeline.
+
+    Real features expect the left arm.
+    Simulation features expect the right arm.
+
+    If the active arm is on the opposite side:
+        - Swap left/right arm columns.
+        - Swap left/right finger and thumb columns.
+        - Correct mirrored shoulder/wrist roll and yaw signs.
+
+    Both state and action columns are normalized.
+    """
+
+    if domain not in DOMAINS:
+        raise ValueError(f"Unknown domain: {domain}")
+
+    normalized = normalize_columns(df)
+
+    expected_side = "left" if domain == "real" else "right"
+    active_side = detect_active_side(normalized)
+
+    if active_side is None:
+        warnings.warn(
+            "Active arm could not be determined. "
+            f"Assuming the expected {expected_side} side for domain "
+            f"'{domain}'.",
+            RuntimeWarning,
+        )
+        return normalized
+
+    # No conversion is needed when the active arm is already
+    # on the expected side.
+    if active_side == expected_side:
+        return normalized
+
+    # The active arm is on the opposite side.
+    # Swap all available left/right arm and hand columns.
+    prefixes = (
+        STANDARD_STATE_PREFIX,
+        "action.",
+    )
+
+    arm_joints = (
+        "sh_p",
+        "sh_r",
+        "sh_y",
+        "el_p",
+        "wr_y",
+        "wr_p",
+        "wr_r",
+    )
+
+    hand_joints = (
+        "index",
+        "middle",
+        "ring",
+        "pinky",
+        "thumb",
+        "thumb_aux",
+    )
+
+    for prefix in prefixes:
+
+        # Swap arm joints: l_* <-> r_*
+        for joint in arm_joints:
+            left_column = f"{prefix}l_{joint}"
+            right_column = f"{prefix}r_{joint}"
+
+            if (
+                left_column in normalized.columns
+                and right_column in normalized.columns
+            ):
+                left_values = normalized[left_column].copy()
+
+                normalized[left_column] = normalized[right_column]
+                normalized[right_column] = left_values
+
+        # Swap fingers and thumbs: left_* <-> right_*
+        for joint in hand_joints:
+            left_column = f"{prefix}left_{joint}"
+            right_column = f"{prefix}right_{joint}"
+
+            if (
+                left_column in normalized.columns
+                and right_column in normalized.columns
+            ):
+                left_values = normalized[left_column].copy()
+
+                normalized[left_column] = normalized[right_column]
+                normalized[right_column] = left_values
+
+    # Correct mirrored joint directions after swapping.
+    # Pitch joints are intentionally excluded.
+    mirrored_joints = (
+        "sh_r",
+        "sh_y",
+        "wr_y",
+        "wr_r",
+    )
+
+    for prefix in prefixes:
+        for side in ("l", "r"):
+            for joint in mirrored_joints:
+                column = f"{prefix}{side}_{joint}"
+
+                if column in normalized.columns:
+                    normalized[column] = (
+                        pd.to_numeric(
+                            normalized[column],
+                            errors="coerce",
+                        ) * -1
+                    )
+
+    return normalized
+
 
 def detect_domain(
     df: pd.DataFrame,
     fallback: str | None = None,
 ) -> str:
     """
-    Detect real vs simulation using actual episode measurements.
+    Detect real vs simulation independently of active hand.
 
-    Main signals:
-        Real:
-            approximately 30 FPS
-            left hand active
-
-        Simulation:
-            approximately 9.3 FPS
-            right hand active
-
-    If both signals are available, they must agree.
-
-    The fallback is only used when measurements are insufficient.
-    It supports legacy synthetic tests and explicitly labeled folders.
+    Priority:
+        1. FPS
+        2. Maximum finger closure
+        3. Folder fallback with a warning
     """
 
     fps = estimate_fps(df)
-    active_hand = detect_active_hand(df)
+    closure = _max_finger_closure(df)
 
-    fps_domain = None
-    hand_domain = None
+    detected = None
+    evidence = None
 
+    # Priority 1: FPS
     if np.isfinite(fps):
 
         real_match = abs(fps - 30.0) <= REAL_FPS_TOLERANCE
         sim_match = abs(fps - 9.3) <= SIM_FPS_TOLERANCE
 
         if real_match and not sim_match:
-            fps_domain = "real"
+            detected = "real"
+            evidence = f"FPS={fps:.2f}"
 
         elif sim_match and not real_match:
-            fps_domain = "sim"
+            detected = "sim"
+            evidence = f"FPS={fps:.2f}"
 
-    if active_hand == "left":
-        hand_domain = "real"
+    # Priority 2: Maximum finger closure
+    if detected is None and np.isfinite(closure):
 
-    elif active_hand == "right":
-        hand_domain = "sim"
+        if closure > 1.30:
+            detected = "real"
+            evidence = f"maximum finger closure={closure:.4f}"
 
-    # Both signals are available: require agreement.
-    if fps_domain and hand_domain:
+        elif closure < 1.30:
+            detected = "sim"
+            evidence = f"maximum finger closure={closure:.4f}"
 
-        if fps_domain != hand_domain:
-            raise ValueError(
-                "Conflicting domain signals: "
-                f"estimated FPS={fps:.2f}, "
-                f"active hand={active_hand}. "
-                "Check the episode data."
-            )
-
-        detected = fps_domain
-
-    elif fps_domain:
-        detected = fps_domain
-
-    elif hand_domain:
-        detected = hand_domain
-
-    else:
-        detected = None
-
-    # Use the fallback only when data cannot identify the domain.
+    # Priority 3: Folder fallback
     if detected is None:
 
         if fallback in DOMAINS:
+            warnings.warn(
+                "Domain could not be determined from FPS or finger "
+                f"closure. Using folder fallback '{fallback}'. "
+                f"FPS={fps}, closure={closure}.",
+                RuntimeWarning,
+            )
             return fallback
 
         raise ValueError(
             "Unable to determine episode domain. "
-            f"Estimated FPS={fps}, active hand={active_hand}. "
-            "Both signals are insufficient."
+            f"FPS={fps}, maximum finger closure={closure}. "
+            "No valid folder fallback was provided."
         )
 
-    # A labeled folder must agree with measurable domain evidence.
+    # Measured evidence takes priority over folder naming.
     if fallback in DOMAINS and detected != fallback:
-        raise ValueError(
-            f"Domain mismatch: folder indicates '{fallback}', "
-            f"but episode measurements indicate '{detected}'."
+        warnings.warn(
+            f"Folder domain '{fallback}' conflicts with measured "
+            f"domain '{detected}' ({evidence}). "
+            f"Using measured domain '{detected}'.",
+            RuntimeWarning,
         )
 
     return detected
