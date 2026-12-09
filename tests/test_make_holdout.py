@@ -1,9 +1,15 @@
-"""make_holdout.py: moves the listed test episodes and never leaves copies in data/raw."""
+
+"""make_holdout.py: moves listed episodes without leaving copies in data/raw."""
+
 import importlib.util
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("make_holdout", ROOT / "scripts" / "make_holdout.py")
+spec = importlib.util.spec_from_file_location(
+    "make_holdout",
+    ROOT / "scripts" / "make_holdout.py",
+)
+
 if spec is None or spec.loader is None:
     raise ImportError("Could not load scripts/make_holdout.py")
 
@@ -11,36 +17,77 @@ make_holdout = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(make_holdout)
 
 
+DOMAINS = ["real", "sim"]
+LABELS = ["success", "fail"]
+SELECTED_PER_GROUP = 4
+
+
 def setup(tmp_path, monkeypatch):
-    raw, hold, ids = tmp_path / "raw", tmp_path / "holdout", tmp_path / "holdout_ids.txt"
-    for label, n in [("success", 6), ("fail", 6)]:
-        (raw / label).mkdir(parents=True)
-        for i in range(n):
-            (raw / label / f"episode_{label[0]}{i:05d}.csv").write_text("x")
-    ids.write_text("# test set\nsuccess/episode_s00000.csv\n  # indented comment\nfail/episode_f00001.csv\n")
+    raw = tmp_path / "raw"
+    hold = tmp_path / "holdout"
+    ids = tmp_path / "holdout_ids.txt"
+
+    selected_paths = []
+
+    for domain in DOMAINS:
+        for label in LABELS:
+            folder = raw / domain / label
+            folder.mkdir(parents=True)
+
+            for i in range(6):
+                filename = f"episode_{domain}_{label}_{i:05d}.csv"
+                (folder / filename).write_text("x")
+
+                if i < SELECTED_PER_GROUP:
+                    selected_paths.append(
+                        f"{domain}/{label}/{filename}"
+                    )
+
+    ids.write_text(
+        "# fixed test set\n"
+        + "\n".join(selected_paths)
+        + "\n  # indented comment\n",
+        encoding="utf-8",
+    )
+
     monkeypatch.setattr(make_holdout, "DATA_RAW", raw)
     monkeypatch.setattr(make_holdout, "DATA_HOLDOUT", hold)
     monkeypatch.setattr(make_holdout, "HOLDOUT_IDS", ids)
-    return raw, hold
+
+    return raw, hold, selected_paths
 
 
 def test_comments_are_ignored(tmp_path, monkeypatch):
-    setup(tmp_path, monkeypatch)
-    assert make_holdout.read_list() == ["success/episode_s00000.csv", "fail/episode_f00001.csv"]
+    _, _, selected_paths = setup(tmp_path, monkeypatch)
+
+    assert make_holdout.read_list() == selected_paths
 
 
 def test_moves_listed_episodes(tmp_path, monkeypatch):
-    raw, hold = setup(tmp_path, monkeypatch)
+    raw, hold, selected_paths = setup(tmp_path, monkeypatch)
+
     make_holdout.main()
-    assert (hold / "success/episode_s00000.csv").exists()
-    assert not (raw / "success/episode_s00000.csv").exists()
-    assert len(list(raw.glob("*/*.csv"))) == 10
+
+    for rel in selected_paths:
+        assert (hold / rel).exists()
+        assert not (raw / rel).exists()
+
+    assert len(list(raw.glob("*/*/*.csv"))) == 8
+    assert len(list(hold.glob("*/*/*.csv"))) == 16
 
 
 def test_duplicate_in_raw_is_removed(tmp_path, monkeypatch):
-    raw, hold = setup(tmp_path, monkeypatch)
+    raw, hold, selected_paths = setup(tmp_path, monkeypatch)
+
     make_holdout.main()
-    (raw / "success/episode_s00000.csv").write_text("x")      # dataset copied in again
+
+    rel = selected_paths[0]
+    duplicate = raw / rel
+
+    duplicate.parent.mkdir(parents=True, exist_ok=True)
+    duplicate.write_text("duplicate")
+
     make_holdout.main()
-    assert not (raw / "success/episode_s00000.csv").exists()  # no leak into training
-    assert (hold / "success/episode_s00000.csv").exists()     # test copy kept
+
+    assert not duplicate.exists()
+    assert (hold / rel).exists()
