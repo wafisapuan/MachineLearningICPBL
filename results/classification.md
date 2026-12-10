@@ -157,7 +157,7 @@ Out-of-fold results on the 35 simulation development episodes (5-fold × 3, tuni
 - **Selected simulation model (used by `classify.py` since Dec 7, `DOMAIN_MODELS`):** strongly regularised logistic regression (balanced class weights, C chosen by inner CV on Brier score) on `fingers_gap_release`, the 4-finger commanded − actual gap, ±0.5 s around release. Permutation test (300 label shuffles): p = 0.023. Random forest is similar but harder to explain.
 - **More features hurt** every model (14 features vs about 28 training episodes per fold).
 - **What it catches:** bad grasps 5/6, spin-at-release 7/13; 3/13 successes are wrongly flagged. Spin failures remain the main source of error.
-- **Probabilities are only modestly informative** (Brier 0.231 vs 0.233 for a constant guess). The simulation score should not rely too heavily on `success_prob`; the current sim success weight in `metric.md` is 0.50.
+- **Probabilities are only modestly informative** (Brier 0.231 vs 0.233 for a constant guess). The simulation score should not rely too heavily on `success_prob`, so its sim weight was lowered from 0.50 to **0.40** (`src/metric.py`; reasoning in `metric.md`, section 4.2).
 
 **Final per-domain check** (`scripts/compare_classifiers.py`, same nested CV as Section 1: repeated stratified 5-fold × 6, tuning inside the folds, on the official sim feature table that now includes `fingers_gap_release` and `thumb_hold`):
 
