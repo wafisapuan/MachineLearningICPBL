@@ -35,7 +35,7 @@ from src.config import MODELS_DIR
 REFERENCE_PATH = MODELS_DIR / "metric_reference.json"
 
 # Weight of the classifier's success probability, per domain.
-SUCCESS_WEIGHT = {"real": 0.50, "sim": 0.50}
+SUCCESS_WEIGHT = {"real": 0.50, "sim": 0.40}
 
 # Quality terms per domain: term name -> (feature column, better when, weight).
 # Weights of each domain (success weight + its terms) add up to 1.
@@ -47,7 +47,7 @@ TERMS = {
     },
     "sim": {
         "release_smoothness": ("fingers_gap_release", "higher", 0.30),   # fingers follow "open"
-        "grasp_quality":      ("thumb_hold", "lower", 0.20),             # cube in the hand, not pinched
+        "grasp_quality":      ("thumb_hold", "lower", 0.30),             # cube in the hand, not pinched
     },
 }
 
