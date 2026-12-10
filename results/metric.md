@@ -1,6 +1,6 @@
 # Quality Score: Design and Justification
 
-*Owner: Wafi · Status: **draft v2** (Dec 5), implemented in `src/metric.py`. Weights may still change until **Dec 12** and are frozen **before** the score is run on the hold-out set.*
+*Owner: Wafi · Status: **final (v3, Dec 10)**, implemented in `src/metric.py`. Weights are **frozen**: they were set on the training data only, before the score is run on the hold-out set (Dec 12).*
 
 ---
 
@@ -60,7 +60,7 @@ Evidence: 40 real training episodes (23 success / 17 fail). AUC = how well the t
 
 | Term | Feature | Better when | Weight | Why it's here | Evidence |
 |---|---|---|---|---|---|
-| Success probability | real classifier output | higher | **0.50** | The task goal | AUC 0.77 (out-of-fold) |
+| Success probability | real classifier output (tuned SVM) | higher | **0.50** | The task goal | AUC 0.79 (out-of-fold) |
 | Release stability | `shoulder_settle_last1s`: shoulder pitch change in the last 1 s before release | lower | **0.25** | Videos: the bottle tips at landing when the arm is still moving. Also the only feature robust to the recording-order drift. | AUC 0.71, p = 0.027 |
 | Efficiency | `duration`: total episode time | lower | **0.15** | Failed attempts are slower and more hesitant | AUC 0.73, p = 0.015 |
 | Grip quality | `thumb_carry_mean`: thumb closure while carrying | lower | **0.10** | More thumb closure = "pinching" grip seen in failures | AUC 0.73, p = 0.015 |
@@ -71,14 +71,25 @@ Evidence: 35 sim training episodes (13 success / 22 fail); the 8 sim hold-out ep
 
 | Term | Feature | Better when | Weight | Why it's here | Evidence |
 |---|---|---|---|---|---|
-| Success probability | sim classifier output | higher | **0.50** | The task goal | see section 6 (sim classifier issue) |
+| Success probability | sim classifier output (logistic regression on `fingers_gap_release`) | higher | **0.40** | The task goal | AUC 0.66 (out-of-fold) |
 | Release smoothness | `fingers_gap_release`: mean (commanded − actual) position of the 4 fingers, ±0.5 s around release | higher (less lag) | **0.30** | Videos: the cube spins when the fingers lag behind the "open" command. This matches the official sim fail rule and the most common sim failure (~58%). | AUC 0.71, p = 0.042 (index finger alone: 0.77, p = 0.008) |
-| Grasp quality | `thumb_hold`: mean thumb closure while holding (Imran, `src/grasp_features.py`) | lower | **0.20** | Videos: in bad grasps (~31% of sim failures) the cube is pinched at the fingertips and the thumb closes; in 12 of 13 successes the thumb stays open. | bad grasp vs success: AUC 0.90; success vs **all** fails: AUC 0.63, p = 0.20 |
+| Grasp quality | `thumb_hold`: mean thumb closure while holding (Imran, `src/grasp_features.py`) | lower | **0.30** | Videos: in bad grasps (~31% of sim failures) the cube is pinched at the fingertips and the thumb closes; in 12 of 13 successes the thumb stays open. | bad grasp vs success: AUC 0.90; success vs **all** fails: AUC 0.63, p = 0.20 |
 | ~~Efficiency~~ | `duration` | n/a | **0 (removed)** | In sim, duration does **not** separate success/fail and points the wrong way (successes are slightly longer). Including it would reward the wrong behavior. | AUC 0.43, p = 0.53 |
 
 **Recording-order drift.** In real, `duration` (ρ = −0.67) and `thumb_carry_mean` (ρ = −0.62) strongly follow the recording order, while `shoulder_settle_last1s` does not (ρ = 0.08). Later episodes succeed more often, so the efficiency and grip terms may partly reward "recorded late in the session". This is another reason release stability gets the largest quality weight.
 
-**Why these weights?** Real has three quality signals that each add information, so outcome gets 0.50 and quality 0.50 spread over three terms, ordered by evidence and by how directly they match the video failure. In sim, release smoothness covers the most common failure type and has the stronger evidence, so it gets more weight than grasp quality. Grasp quality only targets one failure type, so its AUC against all failures is low by design; it is kept because it explains bad grasps that the release term misses (score AUC 0.71 with it vs 0.69 without).
+**Why these weights?** Real has three quality signals that each add information, so outcome gets 0.50 and quality 0.50 spread over three terms, ordered by evidence and by how directly they match the video failure.
+
+In sim, the classifier (Imran, #23) uses **only** the finger gap, so `success_prob` and the release-smoothness term measure the same thing (correlation 0.98). With the earlier weights (0.50 / 0.30 / 0.20) the finger gap decided ~80% of the sim score and grasp quality, our only signal for bad grasps (~31% of sim failures), only 20%. We compared four options on the 35 sim training episodes:
+
+| Sim weights (success / release / grasp) | Finger-gap share | Score AUC | Success vs spin | Success vs bad grasp | Stability (worst) |
+|---|---|---|---|---|---|
+| 0.50 / 0.30 / 0.20 (earlier) | 80% | 0.70 | 0.62 | 0.85 | 0.98 |
+| 0.30 / 0.40 / 0.30 | 70% | 0.72 | 0.62 | 0.91 | 0.98 |
+| 0.60 / 0 / 0.40 (drop the duplicate term) | 60% | 0.69 | 0.58 | 0.95 | 0.94 |
+| **0.40 / 0.30 / 0.30 (chosen)** | **70%** | **0.71** | **0.60** | **0.91** | **0.96** |
+
+The overall differences are small (within the uncertainty of 35 episodes), so we chose by reasoning, not by the best number: **0.40 / 0.30 / 0.30** keeps outcome as the largest single part (as in real), keeps the release term that explains the most common failure, and gives the two sim failure mechanisms (spin at release, bad grasp) a fairer share. Bad grasps are now separated much better (0.91 vs 0.85). Dropping the release term would make the score mostly the classifier's output and harder to explain.
 
 ---
 
@@ -127,26 +138,26 @@ These bands are descriptive and will be checked against the final scores.
 
 ---
 
-## 6. Validation (prototype)
+## 6. Validation (final)
 
-Computed on **training episodes only** (40 real, 35 sim) with `src/metric.py`. `success_prob` is **out-of-fold** (5-fold cross-validation, averaged over 10 repeats), so no episode is scored by a model that saw it during training. Sim features come from a temporary adapter until the official sim features are in `src/features.py`.
+Computed on **training episodes only** (40 real, 35 sim) with the official features (`src/features.py`), the final classifiers (`src/classify.py`) and `src/metric.py`. `success_prob` is **out-of-fold** (5-fold cross-validation, averaged over 5 repeats), so no episode is scored by a model that saw it during training.
 
 | Check | Real | Sim |
 |---|---|---|
-| Mean score of successes vs fails | **62 vs 42** | **52 vs 39** |
-| Score separates success/fail (AUC) | **0.82** (p = 0.0005) | **0.71** (p = 0.046) |
-| `success_prob` alone (AUC) | 0.77 | 0.66 |
-| Score range (min / median / max) | 24 / 57 / 85 | 7 / 47 / 70 |
-| Ranking stability when all weights change by up to ±30% (Spearman: median / worst) | **1.00 / 0.97** | **1.00 / 0.96** |
+| Mean score of successes vs fails | **62 vs 42** | **58 vs 44** |
+| Score separates success/fail (AUC) | **0.84** (p = 0.0003) | **0.72** (p = 0.036) |
+| `success_prob` alone (AUC) | 0.79 | 0.66 |
+| Score range (min / median / max) | 24 / 54 / 83 | 12 / 52 / 77 |
+| Ranking stability when all weights change by up to ±30% (Spearman: median / worst) | **1.00 / 0.98** | **1.00 / 0.97** |
+| Weakest part of failed episodes (`breakdown()`) | success 13, release stability 4 | success 16, grasp quality 4, release smoothness 2 |
 
 What this shows:
 - Successful episodes score higher than failures in **both** environments.
-- In both, combining terms separates better than the success probability alone: the quality terms add information.
+- In both, the score separates better than the success probability alone: the quality terms add information.
 - The ranking barely changes when the weights change, so the exact weights are not critical; the choice of **terms** is what matters.
+- The "weakest part" points to different reasons for different failures, which is what the demo shows next to each score.
 
-**Sim classifier issue (for Imran).** The sim numbers above use a logistic regression on the finger gap for `success_prob`. With the current classifier (SVM with `probability=True`), the out-of-fold sim probabilities are **worse than chance** (AUC 0.35, even with the finger gap as the only feature; the SVM's own decision values give 0.55). The SVM's probability step is unreliable on ~35 episodes. With those probabilities the sim score drops to AUC 0.70 (p = 0.054), so the score still works, but the sim classifier should be checked before the demo (e.g. logistic regression or fewer features for sim). Real is not affected (AUC 0.77).
-
-**Earlier version.** Draft v1 reported sim numbers on all 43 sim episodes, which included the 8 sim hold-out episodes. v2 recomputes everything without them.
+**History.** Draft v1 reported sim numbers on all 43 sim episodes, which included the 8 sim hold-out episodes; v2 recomputed everything without them. v2 also found that the first sim classifier (SVM) gave probabilities worse than chance; Imran replaced it with logistic regression on the finger gap (#23). v3 sets the final sim weights (section 4.2) and re-validates with the final pipeline.
 
 ---
 
@@ -174,11 +185,7 @@ What this shows:
 - Sim episodes that hit the target box (~12% of sim failures) have no dedicated term.
 
 **Next steps**
-| Step | Who | Depends on | Target |
-|---|---|---|---|
-| Add `fingers_gap_release` to `src/features.py` and register Imran's `thumb_hold` in the sim feature list | Wafi | sim phase detection (Akif, #14) | Dec 7 |
-| Check the sim classifier's probabilities (section 6); a small change, alongside augmentation | Imran | n/a | Dec 8 |
-| Rebuild `results/features.csv` with all current features (main's copy is out of date) | Akif | #14 merged | Dec 7 |
-| `train_models.py` passes the whole feature table to `metric.fit_scaling()` | Akif | #14 | Dec 7 |
-| Re-run this validation with the official features and final classifiers; freeze weights | Wafi | the above | Dec 11 |
-| Check score bands and examples on the hold-out set at the practice demo | team | frozen weights | Dec 12 |
+| Step | Who | Target |
+|---|---|---|
+| Run the score on the hold-out set once, with the frozen weights, and add the results here | team (Imran's `evaluate_holdout.py`) | Dec 12 |
+| Check that the score bands (section 5) match the hold-out scores | Wafi | Dec 12 |
