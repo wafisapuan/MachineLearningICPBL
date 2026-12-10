@@ -57,10 +57,12 @@ The official holdout list is stored in [`docs/holdout_ids.txt`](docs/holdout_ids
 
 - So `demo.py` must:
   1. read files in the sim column format (real training data is mapped to match),
-  2. **detect the environment from the data**, not from folder names, IDs or column names:
-     - frame rate: real ~30 fps, sim ~9.3 fps
-     - active hand: real = left hand closes, sim = right hand closes
-  3. send each episode to the matching feature set, classifier and score.
+  2. **detect the environment from the data**, not from folder names, IDs, column names or the arm:
+     - frame rate first: real ~30 fps, sim ~9.3 fps
+     - if the frame rate is unclear, how far the hand closes: real (bottle) above 1.30, sim (cube) below
+  3. **work with either arm** (TA, Dec 8: test data may come from a left- or right-arm operator in both environments). The active arm is found from which hand's fingers move, and its columns are used for the features (roll and yaw joints are mirrored; see `MIRROR_FLIP_JOINTS` in `src/config.py`).
+  4. send each episode to the matching feature set, classifier and score.
+  5. **skip a file that cannot be read** (with a warning, listed at the end) instead of stopping the whole demo.
 - Ambiguous samples are excluded from the test data.
 - Sim labels: **fail** = the object rotates or tilts significantly after release (including while falling). We may correct ambiguous labels if we explain our rule in the presentation.
 - Evaluation is mainly qualitative: problem definition, data analysis and the reasoning behind the score.

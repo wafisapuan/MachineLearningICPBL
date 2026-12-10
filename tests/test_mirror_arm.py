@@ -19,9 +19,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 # Arm joints whose sign flips between the left and the right arm (roll and yaw).
-# Shoulder roll/yaw and wrist roll flip in our data; wrist yaw is less clear.
-# This list must match the one used by the left/right-arm fix in src/.
-MIRROR_FLIP_JOINTS = ("sh_r", "sh_y", "wr_y", "wr_r")
+# Shared with the left/right-arm fix in src/load.py, so the test and the code agree.
+from src.config import MIRROR_FLIP_JOINTS  # noqa: E402
 
 _SIDE_SWAP = {"l_": "r_", "r_": "l_", "left_": "right_", "right_": "left_"}
 _SIDE_RE = re.compile(r"^(left_|right_|l_|r_)")
@@ -101,12 +100,6 @@ from src.config import DATA_RAW  # noqa: E402
 from src.features import build_table  # noqa: E402
 from src.load import load_folder  # noqa: E402
 
-ARM_FIX_PENDING = pytest.mark.xfail(
-    strict=True,
-    reason="Waiting for the left/right-arm fix: the pipeline still assumes "
-           "real = left arm and sim = right arm. Remove this marker when the fix is merged.",
-)
-
 
 def _sample_files(per_group: int = 2) -> list[Path]:
     """The first few training episodes of each domain and label (never the hold-out)."""
@@ -155,7 +148,6 @@ def test_double_mirror_through_the_pipeline_changes_nothing(tmp_path):
 
 
 @needs_data
-@ARM_FIX_PENDING
 @pytest.mark.parametrize("path", SAMPLES, ids=lambda p: f"{p.parent.parent.name}-{p.parent.name}-{p.stem}")
 def test_mirrored_episode_keeps_its_domain_and_features(tmp_path, path):
     original = _features(_write(tmp_path / "original", [path], 0))
@@ -183,7 +175,6 @@ def _demo(folder: Path) -> pd.DataFrame:
 
 @needs_data
 @needs_models
-@ARM_FIX_PENDING
 def test_demo_gives_the_same_answer_for_the_other_arm(tmp_path):
     original = _demo(_write(tmp_path / "original", SAMPLES, 0))
     mirrored = _demo(_write(tmp_path / "mirrored", SAMPLES, 1))
@@ -192,11 +183,6 @@ def test_demo_gives_the_same_answer_for_the_other_arm(tmp_path):
 
 @needs_data
 @needs_models
-@pytest.mark.xfail(
-    strict=True,
-    reason="Waiting for per-episode error handling in demo.py: today one bad file "
-           "stops the whole run. Remove this marker when that is merged.",
-)
 def test_one_bad_file_does_not_stop_the_demo(tmp_path):
     folder = tmp_path / "mixed"
     folder.mkdir()
@@ -206,3 +192,4 @@ def test_one_bad_file_does_not_stop_the_demo(tmp_path):
     import demo
     out = demo.run(str(folder))  # must not raise
     assert out["episode"].astype(str).str.endswith(good.stem.split("_")[-1]).any()
+    assert len(out) + len(out.attrs["skipped"]) == 2  # the bad file is skipped or scored, never lost
