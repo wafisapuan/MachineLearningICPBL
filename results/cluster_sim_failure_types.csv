@@ -1,5 +1,5 @@
 cluster_name,bad grasp,hits box,spin at release,success,All
-Fast attempt with large command lag,1,1,4,3,9
-Long attempt (re-grasp or extra reaching),1,0,0,2,3
-Standard attempt,4,2,9,8,23
+Normal grip and release,1,2,11,10,24
+"Thumb pinch, fingers lag at release",2,1,0,0,3
+"Tight grip, slow release",3,0,2,3,8
 All,6,3,13,13,35

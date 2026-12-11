@@ -4,14 +4,22 @@ Owner: Elisya (Clustering & Visualization Lead)
 
 How it works (one model per environment):
     1. Real and sim episodes are clustered SEPARATELY, because they use different
-       robots arms, objects and features, and they fail for different reasons.
+       objects and features, and they fail for different reasons.
     2. For each environment we take a small set of features that describe HOW the
-       robot moved (speed, time, path, how closely the arm follows its command...).
+       robot did the task:
+         - real: how the ARM moved (speed, time, path, how closely it follows its command).
+           Real failures happen in every arm style (bottle released too high).
+         - sim: how the HAND gripped and released. The sim fail rule (cube rotates or
+           tilts after release) and the team's video review point at the fingers.
     3. Missing values are filled with the training median, then every feature is
        standardised (mean 0, std 1) so no feature dominates just because of its units.
     4. k-means (Lecture 06) groups similar episodes together.
-    5. Clusters are renumbered from slowest to fastest arm (mean_speed), so the
+    5. Clusters are renumbered by one feature per environment ("order_by"), so the
        cluster numbers, and therefore the names, are always the same after retraining.
+
+Either arm: all features are computed from the active arm/hand (src/load.py), so a
+mirrored episode (same motion, other arm) gets the same cluster
+(tests/test_mirror_arm.py checks this through demo.py).
 
 The success/fail label is NEVER used to build the clusters. It is only used
 afterwards, in describe(), to explain them.
@@ -51,6 +59,7 @@ DOMAIN_SETTINGS = {
             "settle_abs",       # |shoulder pitch change| in the last 1 s before release
         ],
         # Cluster 0 = slowest arm ... cluster k-1 = fastest arm.
+        "order_by": ("mean_speed", "ascending"),
         "names": {
             0: "Slow attempt",
             1: "Medium-speed, compact attempt",
@@ -60,23 +69,21 @@ DOMAIN_SETTINGS = {
     "sim": {
         "k": 3,
         "features": [
-            "duration",
-            "mean_speed",
-            "path_length",
-            "track_err",
-            "finger_closure_mean",
-            "finger_closure_max",
-            "finger_action_state_gap_mean",
+            "fingers_gap_release",           # fingers lag behind the "open" command at release (negative = lag)
+            "thumb_hold",                    # how far the thumb is closed while holding the cube
+            "finger_action_state_gap_mean",  # how far the fingers lag their commands over the episode
+            "finger_closure_mean",           # how closed the fingers are on average
         ],
+        # Cluster 0 = fingers follow the "open" command best ... k-1 = fingers lag most.
+        "order_by": ("fingers_gap_release", "descending"),
         "names": {
-            0: "Standard attempt",
-            1: "Long attempt (re-grasp or extra reaching)",
-            2: "Fast attempt with large command lag",
+            0: "Normal grip and release",
+            1: "Tight grip, slow release",
+            2: "Thumb pinch, fingers lag at release",
         },
     },
 }
 
-ORDER_FEATURE = "mean_speed"  # used to renumber clusters from slow to fast
 
 
 # ----------------------------------------------------------------------
@@ -106,11 +113,14 @@ def make_model(k: int) -> Pipeline:
     ])
 
 
-def _order_map(model: Pipeline, cols: list[str]) -> dict[int, int]:
-    """Map raw k-means ids to ids sorted by the cluster centre's mean_speed."""
+def _order_map(model: Pipeline, cols: list[str], order_by: tuple[str, str]) -> dict[int, int]:
+    """Map raw k-means ids to new ids sorted by one feature of the cluster centres."""
+    feature, direction = order_by
     centres = model.named_steps["km"].cluster_centers_
-    speed = centres[:, cols.index(ORDER_FEATURE)]
-    return {int(raw): new for new, raw in enumerate(np.argsort(speed))}
+    values = centres[:, cols.index(feature)]
+    if direction == "descending":
+        values = -values
+    return {int(raw): new for new, raw in enumerate(np.argsort(values))}
 
 
 # ----------------------------------------------------------------------
@@ -129,7 +139,7 @@ def fit(features: pd.DataFrame, save: bool = True) -> dict:
         missing = set(settings["features"]) - set(cols)
         if missing:
             print(f"[cluster] {domain}: features not available, skipped: {sorted(missing)}")
-        if len(rows) < settings["k"] or ORDER_FEATURE not in cols:
+        if len(rows) < settings["k"] or settings["order_by"][0] not in cols:
             print(f"[cluster] {domain}: not enough data, no model trained")
             continue
 
@@ -137,7 +147,7 @@ def fit(features: pd.DataFrame, save: bool = True) -> dict:
         bundle[domain] = {
             "model": model,
             "feature_cols": cols,
-            "order": _order_map(model, cols),
+            "order": _order_map(model, cols, settings["order_by"]),
             "names": settings["names"],
             "n_train": len(rows),
         }
