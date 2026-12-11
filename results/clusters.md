@@ -1,10 +1,12 @@
 # Clustering Results (Elisya)
 
+*Owner: Elisya · Status: **final (Dec 11)**, implemented in `src/cluster.py`. Hold-out check on Dec 12.*
+
 **Task:** group episodes into types of attempt beyond success/fail, name each type, and justify it with evidence.
 
 **Code:** `src/cluster.py` (final model) · `notebooks/elisya_clustering.ipynb` (experiments and figures) · `tests/test_cluster.py`
 **Data:** development episodes only (40 real, 35 sim). Hold-out episodes are not used.
-**Status:** final. Sim is clustered on the hand features added on Dec 6 (`fingers_gap_release`, `thumb_hold`); the earlier arm-based sim version is kept in section 3.3 for comparison.
+**Sim** is clustered on the hand features added on Dec 6 (`fingers_gap_release`, `thumb_hold`); the earlier arm-based sim version is kept in section 3.3 for comparison.
 
 ---
 
@@ -90,16 +92,64 @@ These clusters matched **none** of the failure types (every type was spread over
 
 ---
 
-## 4. Demo day
+## 4. Validation
 
-`demo.py` calls `cluster.assign(features)`:
-1. Each test episode's environment is detected from the data (`src/load.py`).
-2. It goes to that environment's model (`models/cluster.joblib`, trained by `scripts/train_models.py`).
-3. Missing feature values are filled with the training median, so one bad feature never crashes the demo.
-4. An episode from an unknown environment gets `cluster_id = -1` and "Unknown (no cluster model)".
+### 4.1 Are the clusters stable?
 
-## 5. Limitations
+Notebook section 3b. ARI compares each re-run with the final clusters (1 = same grouping, 0 = random).
 
-1. Small data (40 real, 35 sim) and low silhouette: cluster boundaries are soft, and a few episodes near a boundary could switch cluster.
-2. Real clusters are confounded with recording session (section 2).
-3. Sim spins cannot be told apart from successes without labels (section 3.2); the "thumb pinch" cluster has only 3 episodes.
+| Check | Real | Sim |
+|---|---:|---:|
+| 50 single random starts: median ARI (worst) | 0.71 (0.34) | 0.80 (0.08) |
+| 200 bootstrap samples of the episodes: median ARI (10th percentile) | 0.65 (0.45) | 0.76 (0.23) |
+
+- **Random starts:** a single k-means start can land in a poor solution, so the final model uses 50 starts and keeps the best one. This removes most of the variation.
+- **Bootstrap:** the main groups come back in most samples, but a few episodes near a boundary switch cluster. In sim, the *thumb pinch* group (3 episodes) disappears when a sample misses those episodes, which explains the low sim 10th percentile.
+- **Conclusion:** the clusters are typical styles along a continuum, not fixed categories. This matches the low silhouette scores (section 1)
+
+
+---
+
+## 5. How the clusters connect to the classifier and the score
+
+- **Real, recording order:** the real clusters line up with recording periods (section 2), the same drift that `classification.md` (section 3.2) reports for the classifier.
+- **Real, release:** in the videos, real failures happen in every cluster, at the release (the bottle is released too high and falls). The quality score (`metric.md`) scores the release with *release stability* (shoulder still moving in the last second before release), the weakest part of failed real episodes after the success probability. So the clusters describe *how* the arm moved overall, and the score looks at the moment where real attempts fail.
+- **Sim, hand:** the sim clusters use the same two features as the sim score (`fingers_gap_release`, `thumb_hold`). The clusters show that these features separate **bad grasps** without labels, but not **spins**; the classifier and score can still use the finger gap for spins because they are built with labels.
+
+---
+
+## 6. Alternatives considered and rejected
+
+| Alternative | Why rejected |
+|---|---|
+| One model for real and sim together | Different objects, features and failure causes; a joint model would mostly split "real" from "sim". |
+| All 23 real features | One cluster became almost exactly episodes 1–21: the clusters described the recording session, and the features could not be explained one by one. |
+| Only low-drift real features (absolute Spearman ρ with episode number below 0.35) | The session pattern weakened, but the clusters no longer differed in speed or timing, and success rates became similar: no visible meaning. |
+| k = 2 (highest silhouette) | Only splits off one group (real: slow vs the rest; sim: normal vs all grip problems); hides a difference that k = 3 shows (section 1). |
+| k ≥ 4 | Very small clusters (real: 1 episode) and a lower sim silhouette (0.24). |
+| Gaussian mixture (EM) as the final model | Agrees less with k-means and hierarchical (ARI 0.39 real, 0.25 sim); with 35–40 episodes its extra parameters (a shape per cluster) are poorly estimated. |
+| Arm features for sim | Matched none of the sim failure types (section 3.3). |
+| Interpretive names ("cautious", "confident", "jerky") | Not visible in the videos; replaced by literal names that only state what the numbers show (section 2). |
+
+---
+
+## 7. Figures
+
+All in `results/figures/`, made by `notebooks/elisya_clustering.ipynb`.
+
+| Figure | Shows |
+|---|---|
+| `cluster_choose_k.png` | Elbow (inertia) and silhouette for k = 2–7, both environments |
+| `cluster_pca.png` | Every episode on a 2D PCA map, coloured by cluster, success vs fail marked |
+| `cluster_profiles.png` | Average feature values per cluster (the evidence behind each name) |
+| `cluster_recording_order.png` | Real episodes by recording order, coloured by cluster |
+
+---
+
+## 8. Limitations and next steps
+
+**Limitations**
+1. Small data (40 real, 35 sim) and low silhouette: cluster boundaries are soft, and episodes near a boundary can switch cluster (section 4.1).
+2. Real clusters are confounded with the recording session (section 2): we cannot say whether a style *causes* failure.
+3. Sim spins cannot be told apart from successes without labels (section 3.2); the *thumb pinch* cluster has only 3 episodes.
+
