@@ -2,9 +2,9 @@
 
 **Task:** group episodes into types of attempt beyond success/fail, name each type, and justify it with evidence.
 
-**Code:** `src/cluster.py` (final model) · `notebooks/elisya_clustering.py` (experiments and figures) · `tests/test_cluster.py`
+**Code:** `src/cluster.py` (final model) · `notebooks/elisya_clustering.ipynb` (experiments and figures) · `tests/test_cluster.py`
 **Data:** development episodes only (40 real, 35 sim). Hold-out episodes are not used.
-**Status:** real = final draft. Sim = **provisional**: it will be re-run when the sim finger features (`fingers_gap_release`, `thumb_hold`, `fingers_on_object`) are added to `src/features.py` (planned Dec 7).
+**Status:** final. Sim is clustered on the hand features added on Dec 6 (`fingers_gap_release`, `thumb_hold`); the earlier arm-based sim version is kept in section 3.3 for comparison.
 
 ---
 
@@ -13,19 +13,20 @@
 | Step | Choice | Why |
 |---|---|---|
 | Separate environments | One model for real, one for sim | Different arm, object, frame rate and failure causes. A joint model would mostly split "real" from "sim". |
-| Features | 7 per environment, each describing one visible part of the motion (time, speed, path, command-following, release) | Every cluster must be explainable in plain words. |
+| Features | **Real:** 7 arm features (time, speed, path, command-following, release). **Sim:** 4 hand features (finger gap at release, thumb closure while holding, finger lag, finger closure). | Every cluster must be explainable in plain words, and the features should describe what drives that environment: real failures happen in every arm style, sim failures are about the hand (section 3.3). |
 | Preprocessing | Median fill for missing values, then standardise (mean 0, std 1) | k-means uses distances, so features must share one scale (Lecture 06). |
 | Algorithm | k-means, k = 3 (Lecture 06) | Simple, explainable by its cluster centres, and it assigns new demo episodes directly. |
-| Choosing k | Elbow + silhouette for k = 2–7, plus a direct k = 2 vs k = 3 comparison | Silhouette is highest at k = 2 (0.31 real, 0.35 sim vs 0.24 at k = 3), but k = 2 only splits slow from everything else (real: 15 vs 25). k = 3 splits those 25 into *fast* (82% success) and *medium-speed, compact* (67%). k ≥ 4 creates clusters of 1–3 episodes. We keep k = 3 for interpretability. |
-| Robustness | Compared with Gaussian mixture (EM) and hierarchical (Ward) clustering | Agreement with hierarchical: ARI 0.66 (real), 0.72 (sim). With GMM: ARI ≈ 0.4. The main groups are not an artifact of one algorithm. |
-| Stable naming | Clusters renumbered from slowest to fastest arm | Retraining always gives the same id → name mapping. |
+| Choosing k | Elbow + silhouette for k = 2–7, plus a direct k = 2 vs k = 3 comparison | Silhouette is highest at k = 2 (real 0.31 vs 0.24 at k = 3; sim 0.35 vs 0.34), but k = 2 only splits off one group. Real: slow (15) vs the rest (25); k = 3 splits those 25 into *fast* (82% success) and *medium-speed, compact* (67%). Sim: normal grip (25) vs all grip problems (10); k = 3 splits the grip problems into *tight grip* and *thumb pinch*. k ≥ 4 gives very small clusters (real: a 1-episode cluster) and a lower sim silhouette (0.24). We keep k = 3 for interpretability. |
+| Robustness | Compared with Gaussian mixture (EM) and hierarchical (Ward) clustering | Agreement with hierarchical: ARI 0.66 (real), 0.77 (sim). With GMM: ARI 0.39 (real), 0.25 (sim). The main groups are not an artifact of one algorithm; GMM agrees less because it allows differently shaped clusters. |
+| Stable naming | Clusters renumbered by one feature: real from slowest to fastest arm, sim from best to worst finger opening at release | Retraining always gives the same id → name mapping. |
+| Either arm | All features come from the active arm/hand (`src/load.py`) | A mirrored episode (same motion, other arm) gets the same cluster; `tests/test_mirror_arm.py` checks this through `demo.py`. |
 | Labels | Used **only after** clustering, to describe the clusters | Clustering is unsupervised. |
 
-Silhouette scores are low (≈0.24 at k = 3), so the episodes form a continuum rather than well-separated groups. The clusters are best read as **typical styles** along that continuum.
+Silhouette scores are low (0.24 real, 0.34 sim at k = 3), so the episodes form a continuum rather than well-separated groups. The clusters are best read as **typical styles** along that continuum.
 
 ---
 
-## 2. Real environment (bottle, left arm)
+## 2. Real environment (bottle; left arm in the training data)
 
 Values are averages in standard deviations from the average episode (+ above, − below). Figure: `figures/cluster_profiles.png`.
 
@@ -40,7 +41,7 @@ Values are averages in standard deviations from the average episode (+ above, �
 - Episode 2 (slow, success) is slow because of **trouble at the grasp**, not careful movement.
 - All 5 failures watched (6, 12, 25, 44, 48) show the **same failure pattern**: the bottle reaches the box but is **released from too high** and falls over. This happens in **every** cluster, so the clusters describe the arm's movement style, not the reason for failure. The release height/landing is covered by the quality metric (`metric.md`).
 
-**Key finding: the real clusters partly reflect recording-order drift.** The *slow* cluster is mostly early recordings (median episode 9.5, vs 28 and 34 for the other two). Figure `figures/cluster_recording_order.png` shows that the three clusters line up with three recording periods: episodes 1–21 are mostly *slow*, 22–31 *fast*, 32–47 *steady*. The robot's movement style changed between sessions (for example the operator's speed or the controller settings) and stayed consistent within one session.
+**Key finding: the real clusters partly reflect recording-order drift.** The *slow* cluster is mostly early recordings (median episode 9.5, vs 28 and 34 for the other two). Figure `figures/cluster_recording_order.png` shows that the three clusters line up with three recording periods: episodes 1–21 are mostly *slow*, 22–31 *fast*, 32–47 *medium-speed, compact*. The robot's movement style changed between sessions (for example the operator's speed or the controller settings) and stayed consistent within one session.
 
 What we checked:
 - k-means on all 23 real features also separates episodes 1–21.
@@ -50,23 +51,42 @@ What we checked:
 
 ---
 
-## 3. Sim environment (cube, right arm), provisional
+## 3. Sim environment (cube; right arm in the training data)
 
-| Cluster | n | Success | Duration | Mean speed | Path | Tracking error | Finger gap | Evidence for the name |
-|---|---:|---:|---:|---:|---:|---:|---:|---|
-| **0: Standard attempt** | 23 | 35% | −0.2 | −0.5 | −0.5 | −0.3 | −0.1 | Close to the average on every feature. |
-| **1: Long attempt (re-grasp or extra reaching)** | 3 | 67% | +2.4 | 0.0 | +2.0 | −1.4 | −1.7 | Episodes 3, 11 and 52, all checked in the videos. 3 and 11: the first grasp fails and the robot grasps again. 52: the hand bumps the target box before grasping. Very small cluster (3 episodes, 2 successes): it describes extra motion before the grasp, not an outcome. |
-| **2: Fast attempt with large command lag** | 9 | 33% | −0.3 | +1.2 | +0.5 | +1.2 | +0.7 | Fastest arm with the largest lag behind the command, and fingers lag their command more. Video (episode 50): the motion does not look jerky, so the name only states what the numbers show. |
+### 3.1 Clusters (hand features)
 
-**Check against the sim failure types** (team video review, `sim_dataset_update.md`; development episodes only; table saved as `cluster_sim_failure_types.csv`):
+| Cluster | n | Success | Finger gap at release | Thumb hold | Finger lag | Finger closure | Evidence for the name |
+|---|---:|---:|---:|---:|---:|---:|---|
+| **0: Normal grip and release** | 24 | 42% | +0.5 | −0.2 | −0.1 | −0.5 | Fingers follow the "open" command at release; thumb and fingers close normally. |
+| **1: Tight grip, slow release** | 8 | 38% | −0.9 | −0.3 | −0.4 | +1.2 | Fingers more closed than average while holding, and slow to open at release. |
+| **2: Thumb pinch, fingers lag at release** | 3 | 0% | −1.3 | +2.8 | +1.6 | +0.6 | Thumb closes far more than in any other episode, fingers lag their commands. Episodes 51, 53, 55, all failures. Matches the team's video note on bad grasps: "the cube is pinched at the fingertips and the thumb closes". |
+
+Finger gap at release (`fingers_gap_release`): positive = fingers follow the "open" command, negative = fingers lag behind it.
+
+### 3.2 Check against the sim failure types
+
+Team video review (`sim_dataset_update.md`); development episodes only; table saved as `cluster_sim_failure_types.csv`.
 
 | Cluster | Success | Spin at release | Bad grasp | Hits box | Total |
 |---|---:|---:|---:|---:|---:|
-| Standard attempt | 8 | 9 | 4 | 2 | 23 |
-| Long attempt (re-grasp or extra reaching) | 2 | 0 | 1 | 0 | 3 |
-| Fast attempt with large command lag | 3 | 4 | 1 | 1 | 9 |
+| Normal grip and release | 10 | 11 | 1 | 2 | 24 |
+| Tight grip, slow release | 3 | 2 | 3 | 0 | 8 |
+| Thumb pinch, fingers lag at release | 0 | 0 | 2 | 1 | 3 |
 
-Every failure type is spread over the clusters. With the current whole-episode features, the sim clusters describe **arm motion**, not the failure mechanism. The failure types are about the **fingers** (uneven opening at release, fingertip grasp), so the sim clustering will be re-run with the finger features planned for Dec 7 (`fingers_gap_release`, `thumb_hold`, `fingers_on_object`), and this check repeated.
+- **Bad grasps are separated:** 5 of the 6 bad grasps leave the normal cluster.
+- **Spins are not separated:** 11 of the 13 spins sit in the normal cluster with most successes. The finger gap at release is only slightly worse in spins than in successes (median −0.28 vs −0.22), too small for clustering to find without labels. The classifier (`classification.md`) can use this difference because it is trained with the labels.
+
+### 3.3 Earlier version: sim clustered on arm features
+
+Before the finger features were added, sim was clustered on arm features (duration, speed, path, tracking error + finger closure), like real:
+
+| Arm-based cluster | n | Success | Evidence |
+|---|---:|---:|---|
+| Standard attempt | 23 | 35% | Close to the average on every feature. |
+| Long attempt (re-grasp or extra reaching) | 3 | 67% | Episodes 3, 11, 52, checked in the videos: 3 and 11 grasp twice, in 52 the hand bumps the target box first. |
+| Fast attempt with large command lag | 9 | 33% | Fastest arm, largest lag behind the command; does not look jerky in the video (episode 50). |
+
+These clusters matched **none** of the failure types (every type was spread over all three), so they described arm motion but not *why* the sim fails. Because the sim fail rule (the cube rotates or tilts after release) and the video review both point at the hand, sim was switched to hand features (notebook section 4c). Real stays on arm features, because the real failures in the videos (bottle released too high) happen in every arm style.
 
 ---
 
@@ -82,5 +102,4 @@ Every failure type is spread over the clusters. With the current whole-episode f
 
 1. Small data (40 real, 35 sim) and low silhouette: cluster boundaries are soft, and a few episodes near a boundary could switch cluster.
 2. Real clusters are confounded with recording session (section 2).
-3. Sim clusters do not yet use the finger features (section 3).
-4. Names are based on feature averages plus a few video checks, not on a full video review of every episode.
+3. Sim spins cannot be told apart from successes without labels (section 3.2); the "thumb pinch" cluster has only 3 episodes.

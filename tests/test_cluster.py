@@ -68,3 +68,11 @@ def test_describe_has_names_and_success_rate():
     table = cluster.describe(features, bundle, "sim")
     assert {"name", "n_episodes", "success_rate"} <= set(table.columns)
     assert table["n_episodes"].sum() == 30
+
+
+def test_sim_clusters_ordered_by_release_finger_gap():
+    features = fake_features()
+    bundle = cluster.fit(features, save=False)
+    pred = cluster.predict(features, bundle).merge(features, on="episode")
+    gap = pred[pred["domain"] == "sim"].groupby("cluster_id")["fingers_gap_release"].mean()
+    assert gap.is_monotonic_decreasing
