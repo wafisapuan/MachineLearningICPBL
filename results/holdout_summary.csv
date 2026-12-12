@@ -1,0 +1,4 @@
+domain,n,n_success,n_fail,accuracy,balanced_accuracy,roc_auc,brier,success_caught,success_missed,fail_caught,fail_missed
+real,8,4,4,0.5,0.5,0.625,0.269,2,2,2,2
+sim,8,4,4,0.75,0.75,0.875,0.162,4,0,2,2
+all,16,8,8,0.625,0.625,0.719,0.216,6,2,4,4

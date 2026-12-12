@@ -1,0 +1,17 @@
+episode,domain,true_label,predicted_label,success_prob,cluster_id,cluster_name,score,correct,failure_type
+real_000014,real,1,fail,0.274,1,"Medium-speed, compact attempt",26.0,False,
+real_000029,real,1,success,0.796,1,"Medium-speed, compact attempt",62.7,True,
+real_000036,real,1,fail,0.346,1,"Medium-speed, compact attempt",29.6,False,
+real_000038,real,1,success,0.687,2,Fast attempt,54.7,True,
+real_000003,real,0,fail,0.197,0,Slow attempt,21.0,True,
+real_000005,real,0,fail,0.235,0,Slow attempt,16.1,True,
+real_000015,real,0,success,0.689,2,Fast attempt,76.4,False,
+real_000018,real,0,success,0.699,1,"Medium-speed, compact attempt",77.1,False,
+sim_000004,sim,1,success,0.607,0,Normal grip and release,74.9,True,
+sim_000021,sim,1,success,0.751,0,Normal grip and release,62.6,True,
+sim_000030,sim,1,success,0.546,0,Normal grip and release,60.4,True,
+sim_000031,sim,1,success,0.622,0,Normal grip and release,74.6,True,
+sim_000014,sim,0,fail,0.242,1,"Tight grip, slow release",25.1,True,bad grasp
+sim_000017,sim,0,success,0.556,0,Normal grip and release,70.2,False,spin at release
+sim_000035,sim,0,success,0.563,0,Normal grip and release,63.7,False,spin at release
+sim_000040,sim,0,fail,0.222,1,"Tight grip, slow release",39.7,True,bad grasp

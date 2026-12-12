@@ -159,6 +159,18 @@ What this shows:
 
 **History.** Draft v1 reported sim numbers on all 43 sim episodes, which included the 8 sim hold-out episodes; v2 recomputed everything without them. v2 also found that the first sim classifier (SVM) gave probabilities worse than chance; Imran replaced it with logistic regression on the finger gap (#23). v3 sets the final sim weights (section 4.2) and re-validates with the final pipeline.
 
+### 6.1 Holdout check (December 12)
+
+The frozen score on the 16 holdout episodes (`results/holdout_predictions.csv`), with the final models:
+
+| | Real (8) | Simulation (8) |
+|---|---|---|
+| Mean score of successes vs fails | 43 vs 48 | **68 vs 50** |
+| Score separates success/fail (AUC) | 0.50 | **0.75** |
+
+- **Simulation:** the score separates successes from fails as in training. The two bad grasps get low scores (25, 40, "Tight grip, slow release" cluster); the two missed spins get high scores (64, 70), the same limitation as the classifier.
+- **Real:** the score does not separate the 8 holdout episodes. Two fast or medium-speed fails (15, 18) scored highest (76, 77), because both their success probability and their quality terms look like successes; two successes (14, 36) scored low. This follows the classifier's errors (`classification.md`, final holdout results) and the recording-order drift. With 8 episodes this is a noisy check, and the weights were not changed after seeing it.
+
 ---
 
 ## 7. Alternatives considered and rejected
@@ -187,5 +199,4 @@ What this shows:
 **Next steps**
 | Step | Who | Target |
 |---|---|---|
-| Run the score on the hold-out set once, with the frozen weights, and add the results here | team (Imran's `evaluate_holdout.py`) | Dec 12 |
-| Check that the score bands (section 5) match the hold-out scores | Wafi | Dec 12 |
+| Holdout check with the frozen weights (section 6.1) | team | Done (Dec 12) |

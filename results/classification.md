@@ -188,7 +188,7 @@ This result is disclosed because the holdout data was accessed. It was not used 
 
 **Second, smaller exposure:** on December 5, a quick demo test on a hand-picked folder accidentally included two holdout files (real episode 14 and simulation episode 14). Their predictions were printed but not scored against the labels, and nothing was changed because of them.
 
-The simulation holdout has not been established as a completed final evaluation.
+**Third exposure:** also on December 5, while testing the domain-aware pipeline (#14) on a flat folder, the demo was run on all 16 holdout episodes in a test copy. Predictions were printed with the labels visible, but no accuracy was computed and nothing was changed because of them.
 
 ### How the final holdout check is run (December 12, once)
 
@@ -203,7 +203,35 @@ python scripts/evaluate_holdout.py --final
 - It writes `results/holdout_predictions.csv` and `results/holdout_summary.csv` and prints a markdown table to paste below.
 - With 8 episodes per domain, one prediction moves accuracy by 12.5 percentage points, so the holdout is a sanity check of the cross-validation estimates (Sections 1 and 3.6), not a more precise number.
 
-**Final holdout results:** *(to be filled in on December 12)*
+### Final holdout results (December 12)
+
+Run on the final `main` (after #32) with the models trained on the 75 development episodes. Outputs: `results/holdout_predictions.csv`, `results/holdout_summary.csv`.
+
+| Domain | Episodes | Accuracy | Balanced acc | ROC AUC | Brier | Success caught / missed | Fail caught / missed |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Real | 8 (4 success / 4 fail) | 0.50 | 0.50 | 0.62 | 0.27 | 2 / 2 | 2 / 2 |
+| Simulation | 8 (4 success / 4 fail) | 0.75 | 0.75 | 0.88 | 0.16 | 4 / 0 | 2 / 2 |
+| All | 16 (8 / 8) | 0.62 | 0.62 | 0.72 | 0.22 | 6 / 2 | 4 / 4 |
+
+**Simulation fails by type** (team video review): bad grasp 2 / 2 caught; spin at release 0 / 2 caught.
+
+**Wrong predictions (6):**
+
+| Episode | True | Predicted | success_prob | Cluster | Score |
+|---|---|---|---:|---|---:|
+| real_000014 | success | fail | 0.274 | Medium-speed, compact attempt | 26.0 |
+| real_000036 | success | fail | 0.346 | Medium-speed, compact attempt | 29.6 |
+| real_000015 | fail | success | 0.689 | Fast attempt | 76.4 |
+| real_000018 | fail | success | 0.699 | Medium-speed, compact attempt | 77.1 |
+| sim_000017 | fail (spin) | success | 0.556 | Normal grip and release | 70.2 |
+| sim_000035 | fail (spin) | success | 0.563 | Normal grip and release | 63.7 |
+
+**Interpretation**
+
+- **Simulation** (0.75 accuracy, AUC 0.88) is in line with, or above, the cross-validation estimate (balanced accuracy 0.71). The errors are exactly the known limitation: both bad grasps were caught, both spins at release were missed, because the finger gap detects only about half of the spins (Section 3.6).
+- **Real** (0.50 accuracy, AUC 0.62) is below the cross-validation estimate (0.75). With 8 episodes the uncertainty is very large (one prediction = 12.5 points), so this does not by itself show the model is useless, but the errors follow a pattern: the two fails that were caught (3, 5) are slow attempts, while the two missed fails (15, 18) are fast or medium-speed attempts that still failed, and the two missed successes are medium-speed attempts. The real model leans on attempt speed, which follows the recording order (later recordings are faster and succeed more; see `metric.md`, recording-order drift). Random cross-validation mixes early and late recordings and cannot see this, which is the most likely reason the estimate was too optimistic.
+- The holdout files were the original real recordings; their features are identical when converted to the 2nd-dataset column format (checked for all 8), so the column format is not the cause.
+- **No model, feature or weight in the submitted code was changed because of these results.** They are reported as the test result of the final models.
 
 ## 5. Limitations
 
