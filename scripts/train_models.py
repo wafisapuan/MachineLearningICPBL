@@ -3,6 +3,13 @@ Train demo models from results/features.csv.
 
 Usage:
     python scripts/train_models.py
+    python scripts/train_models.py --final-refit
+
+--final-refit (after the holdout evaluation): the classifiers are
+trained on results/features_all.csv (all 91 episodes, made by
+build_features.py --final-refit). Clustering and the quality-score
+reference stay on results/features.csv (75 development episodes), so the
+documented clusters and score numbers do not change.
 
 Ownership:
 - Classification: Akif
@@ -13,6 +20,7 @@ This script integrates the current model implementations
 without changing their internal logic.
 """
 
+import argparse
 import sys
 from pathlib import Path
 
@@ -21,10 +29,18 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src import classify, cluster, metric  # noqa: E402
-from src.config import FEATURES_CSV, MODELS_DIR  # noqa: E402
+from src.config import FEATURES_ALL_CSV, FEATURES_CSV, MODELS_DIR  # noqa: E402
 
 
 def main():
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--final-refit",
+        action="store_true",
+        help="Train the classifiers on results/features_all.csv (all episodes).",
+    )
+    args = parser.parse_args()
 
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -66,7 +82,19 @@ def main():
     print("CLASSIFICATION")
     print("=" * 60)
 
-    classify.train(all_rows, feature_cols)
+    if args.final_refit:
+        if not FEATURES_ALL_CSV.exists():
+            raise FileNotFoundError(
+                f"{FEATURES_ALL_CSV} not found: run "
+                "python scripts/build_features.py --final-refit first."
+            )
+        refit_rows = pd.read_csv(FEATURES_ALL_CSV, dtype={"episode": str})
+        print(f"FINAL REFIT: classifiers trained on {len(refit_rows)} episodes "
+              f"({FEATURES_ALL_CSV.name}); clustering and score reference on "
+              f"{len(all_rows)} ({FEATURES_CSV.name}).")
+        classify.train(refit_rows, feature_cols)
+    else:
+        classify.train(all_rows, feature_cols)
 
     print("\nClassification completed.")
 
@@ -108,7 +136,8 @@ def main():
     print("TRAINING SUMMARY")
     print("=" * 60)
 
-    print(f"Classification episodes: {len(all_rows)}")
+    print(f"Classification episodes: "
+          f"{len(refit_rows) if args.final_refit else len(all_rows)}")
     print(f"Candidate features: {len(feature_cols)}")
     print(f"Model directory: {MODELS_DIR}")
 

@@ -4,6 +4,12 @@
 Usage:
     python scripts/build_features.py
     python scripts/build_features.py --data data/raw --out results/features.csv
+
+Final refit (only after the holdout evaluation is done):
+    python scripts/build_features.py --final-refit
+    -> reads data/raw AND data/holdout and writes results/features_all.csv
+       (all 91 episodes). results/features.csv is not touched, and the
+       holdout guard stays on for every normal run.
 """
 
 import argparse
@@ -14,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.config import DATA_RAW, FEATURES_CSV
+from src.config import DATA_HOLDOUT, DATA_RAW, FEATURES_ALL_CSV, FEATURES_CSV
 from src.features import build_table
 from src.load import load_folder
 
@@ -74,11 +80,68 @@ def read_holdout_ids(path):
     return holdout_ids
 
 
+def build_all_episodes_table(raw_dir, holdout_dir, out_path):
+    """Final refit: one table with the development AND holdout episodes.
+
+    Used only after the holdout has been evaluated once, so the final models
+    can learn from every labeled episode. Reported results never use it.
+    """
+    episodes, labels = load_folder(raw_dir)
+    hold_episodes, hold_labels = load_folder(holdout_dir)
+
+    # The holdout folder must hold exactly the documented 16 episodes,
+    # and the development folder none of them.
+    holdout_ids = read_holdout_ids(ROOT / "docs" / "holdout_ids.txt")
+    found = {normalize_episode_id(eid) for eid in hold_episodes}
+    if found != holdout_ids:
+        raise ValueError(
+            "data/holdout does not match docs/holdout_ids.txt: "
+            f"missing {sorted(holdout_ids - found)}, unexpected {sorted(found - holdout_ids)}"
+        )
+    in_raw = {normalize_episode_id(eid) for eid in episodes} & holdout_ids
+    if in_raw:
+        raise ValueError(f"Holdout episodes found in the development folder: {sorted(in_raw)}")
+
+    overlap = set(episodes) & set(hold_episodes)
+    if overlap:
+        raise ValueError(f"Episodes found in both folders: {sorted(overlap)}")
+
+    episodes.update(hold_episodes)
+    labels.update(hold_labels)
+
+    missing_labels = [eid for eid in episodes if labels.get(eid) not in (0, 1)]
+    if missing_labels:
+        raise ValueError(f"Missing or invalid labels for episodes: {missing_labels}")
+
+    table = build_table(episodes, labels)
+
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    table.to_csv(out_path, index=False)
+
+    print("FINAL REFIT table (development + holdout episodes)")
+    print(table.groupby(["domain", "label"]).size().to_string())
+    print(f"\n{len(table)} episodes -> {out_path}")
+    return table
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", default=str(DATA_RAW))
-    parser.add_argument("--out", default=str(FEATURES_CSV))
+    parser.add_argument("--out", default=None)
+    parser.add_argument(
+        "--final-refit",
+        action="store_true",
+        help="After the holdout evaluation: also read data/holdout and write "
+             "results/features_all.csv for the final models.",
+    )
     args = parser.parse_args()
+
+    if args.final_refit:
+        build_all_episodes_table(args.data, DATA_HOLDOUT, args.out or FEATURES_ALL_CSV)
+        return
+
+    args.out = args.out or str(FEATURES_CSV)
 
     holdout_file = ROOT / "docs" / "holdout_ids.txt"
     holdout_ids = read_holdout_ids(holdout_file)

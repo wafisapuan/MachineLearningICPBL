@@ -172,10 +172,21 @@ Some features only apply to one domain. Therefore, expected missing values (`NaN
 python scripts/train_models.py
 ```
 
+### 5b. Final refit (done once, after the holdout evaluation)
+
+All reported results use models trained on the 75 development episodes and tested on the 16 holdout episodes. After that evaluation, the **classifiers** were refit on all 91 labeled episodes with the same procedure (the inner search chose the same settings again), so the demo models learn from every episode:
+
+```bash
+python scripts/build_features.py --final-refit    # writes results/features_all.csv (91 episodes)
+python scripts/train_models.py --final-refit      # classifiers on 91; clusters and score reference on 75
+```
+
+`results/features.csv` (75 episodes) and every reported number stay unchanged. The models in `models/` are the refit ones.
+
 For the demo:
 
 ```bash
-python demo.py --data data/holdout/
+python demo.py --data data/demo/
 ```
 
 For new, unlabeled episodes:
