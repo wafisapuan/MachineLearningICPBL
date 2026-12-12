@@ -5,7 +5,7 @@ Usage:
     python scripts/train_models.py
     python scripts/train_models.py --final-refit
 
---final-refit (after the one-time holdout evaluation): the classifiers are
+--final-refit (after the holdout evaluation): the classifiers are
 trained on results/features_all.csv (all 91 episodes, made by
 build_features.py --final-refit). Clustering and the quality-score
 reference stay on results/features.csv (75 development episodes), so the
