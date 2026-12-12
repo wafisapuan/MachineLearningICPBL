@@ -9,7 +9,8 @@ DATA_HOLDOUT = ROOT / "data" / "holdout"
 MODELS_DIR = ROOT / "models"
 RESULTS_DIR = ROOT / "results"
 FIGURES_DIR = RESULTS_DIR / "figures"
-FEATURES_CSV = RESULTS_DIR / "features.csv"
+FEATURES_CSV = RESULTS_DIR / "features.csv"            # 75 development episodes (all reported results)
+FEATURES_ALL_CSV = RESULTS_DIR / "features_all.csv"    # all 91 episodes, only for the final refit
 HOLDOUT_IDS = ROOT / "docs" / "holdout_ids.txt"
 
 # ---------- Reproducibility ----------
