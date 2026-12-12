@@ -5,7 +5,7 @@ Usage:
     python scripts/build_features.py
     python scripts/build_features.py --data data/raw --out results/features.csv
 
-Final refit (only after the one-time holdout evaluation is done):
+Final refit (only after the holdout evaluation is done):
     python scripts/build_features.py --final-refit
     -> reads data/raw AND data/holdout and writes results/features_all.csv
        (all 91 episodes). results/features.csv is not touched, and the
@@ -88,6 +88,19 @@ def build_all_episodes_table(raw_dir, holdout_dir, out_path):
     """
     episodes, labels = load_folder(raw_dir)
     hold_episodes, hold_labels = load_folder(holdout_dir)
+
+    # The holdout folder must hold exactly the documented 16 episodes,
+    # and the development folder none of them.
+    holdout_ids = read_holdout_ids(ROOT / "docs" / "holdout_ids.txt")
+    found = {normalize_episode_id(eid) for eid in hold_episodes}
+    if found != holdout_ids:
+        raise ValueError(
+            "data/holdout does not match docs/holdout_ids.txt: "
+            f"missing {sorted(holdout_ids - found)}, unexpected {sorted(found - holdout_ids)}"
+        )
+    in_raw = {normalize_episode_id(eid) for eid in episodes} & holdout_ids
+    if in_raw:
+        raise ValueError(f"Holdout episodes found in the development folder: {sorted(in_raw)}")
 
     overlap = set(episodes) & set(hold_episodes)
     if overlap:

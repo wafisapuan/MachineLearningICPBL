@@ -1,4 +1,4 @@
-"""Final refit: after the one-time holdout evaluation, the classifiers may be retrained
+"""Final refit: after the holdout evaluation, the classifiers may be retrained
 on all labeled episodes. These tests check that the option stays separate from the
 normal (holdout-guarded) pipeline. They need the dataset in data/raw and data/holdout,
 so they are skipped on a clean clone."""
@@ -51,3 +51,24 @@ def test_development_table_still_excludes_the_holdout():
     holdout_ids = bf.read_holdout_ids(ROOT / "docs" / "holdout_ids.txt")
     dev = pd.read_csv(FEATURES_CSV, dtype={"episode": str})
     assert not (set(dev["episode"]) & holdout_ids)
+
+
+def test_final_refit_rejects_a_holdout_folder_that_does_not_match_the_list(tmp_path):
+    import shutil
+    bf = _build_features_module()
+    partial = tmp_path / "holdout"
+    shutil.copytree(DATA_HOLDOUT, partial)
+    next(partial.glob("*/*/*.csv")).unlink()                    # one documented episode missing
+    with pytest.raises(ValueError, match="does not match docs/holdout_ids.txt"):
+        bf.build_all_episodes_table(DATA_RAW, partial, tmp_path / "all.csv")
+
+
+def test_final_refit_rejects_extra_episodes_in_the_holdout_folder(tmp_path):
+    import shutil
+    bf = _build_features_module()
+    extra = tmp_path / "holdout"
+    shutil.copytree(DATA_HOLDOUT, extra)
+    src = next(DATA_RAW.glob("real/success/*.csv"))              # a development episode
+    shutil.copy(src, extra / "real" / "success" / src.name)
+    with pytest.raises(ValueError, match="does not match docs/holdout_ids.txt"):
+        bf.build_all_episodes_table(DATA_RAW, extra, tmp_path / "all.csv")
