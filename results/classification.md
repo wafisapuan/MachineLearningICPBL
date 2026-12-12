@@ -233,6 +233,8 @@ Run on the final `main` (after #32) with the models trained on the 75 developmen
 - The holdout files were the original real recordings; their features are identical when converted to the 2nd-dataset column format (checked for all 8), so the column format is not the cause.
 - **No model, feature or weight in the submitted code was changed because of these results.** They are reported as the test result of the final models.
 
+**Final refit (after this evaluation).** The holdout's job is to measure, and that is done. The submitted **classifiers** were then refit on all 91 labeled episodes (48 real, 43 simulation) with exactly the same models, features and settings (`build_features.py --final-refit`, `train_models.py --final-refit`). Clustering and the quality-score reference stay on the 75 development episodes, so their documented numbers do not change. All results reported in this file come from the models trained on 75 episodes; the refit models have no unseen data left to be measured on, so the demo-day test data is their test.
+
 ## 5. Limitations
 
 1. **Small dataset:** Only 40 real and 35 simulation development episodes are available.
